@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>iRUN — Run Together</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07080F;
+  --surface:#0C1220;
+  --surface2:#111A2E;
+  --lime:#B4FF00;
+  --lime-dim:rgba(180,255,0,.1);
+  --lime-border:rgba(180,255,0,.22);
+  --red:#FF4757;
+  --blue:#4FA8FF;
+  --orange:#FF8C42;
+  --purple:#9B7FE8;
+  --white:#FFFFFF;
+  --soft:rgba(255,255,255,.7);
+  --muted:rgba(255,255,255,.38);
+  --border:rgba(255,255,255,.06);
+  --radius:18px;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  color:var(--white);
+  font-family:'DM Sans',sans-serif;
+  overflow:hidden;
+  user-select:none;
+  -webkit-user-select:none;
+}
+h1,h2,h3,h4,.num{font-family:'Barlow Condensed',sans-serif;font-weight:700;letter-spacing:.5px}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input{font-family:inherit}
+
+/* ============ APP SHELL ============ */
+#app{max-width:430px;margin:0 auto;height:100dvh;position:relative;overflow:hidden;background:var(--bg)}
+.screen{
+  position:absolute;inset:0;
+  padding:24px 20px 110px;
+  overflow-y:auto;
+  overflow-x:hidden;
+  display:none;
+  scrollbar-width:none;
+}
+.screen::-webkit-scrollbar{display:none}
+.screen.active{display:block;animation:se .35s ease both}
+@keyframes se{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+
+/* ============ BOTTOM NAV ============ */
+#nav{
+  position:absolute;bottom:0;left:0;right:0;
+  background:rgba(12,18,32,.92);
+  backdrop-filter:blur(14px);
+  border-top:1px solid var(--border);
+  display:flex;justify-content:space-around;align-items:center;
+  padding:10px 8px calc(10px + env(safe-area-inset-bottom));
+  z-index:50;
+}
+.nav-item{
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  color:var(--muted);font-size:10px;font-weight:500;
+  min-width:52px;
+}
+.nav-item .ico{font-size:19px;line-height:1}
+.nav-item.active{color:var(--lime)}
+.nav-item:active{transform:scale(.92)}
+#nav-run{
+  width:58px;height:58px;margin-top:-30px;
+  border-radius:50%;
+  background:var(--lime);color:#0B0E05;
+  display:flex;align-items:center;justify-content:center;
+  font-size:24px;
+  box-shadow:0 0 26px rgba(180,255,0,.45),0 0 60px rgba(180,255,0,.18);
+  animation:glp 2.6s ease-in-out infinite;
+}
+#nav-run:active{transform:scale(.92)}
+@keyframes glp{
+  0%,100%{box-shadow:0 0 18px rgba(180,255,0,.35),0 0 44px rgba(180,255,0,.14)}
+  50%{box-shadow:0 0 30px rgba(180,255,0,.6),0 0 70px rgba(180,255,0,.26)}
+}
+
+/* ============ HEADER ============ */
+.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.hdr h1{font-size:26px;line-height:1.1}
+.hdr .sub{color:var(--muted);font-size:12px;margin-top:2px}
+.avatar{width:42px;height:42px;border-radius:50%;overflow:hidden;border:2px solid var(--lime-border);flex:none}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar .ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:18px;background:linear-gradient(135deg,#1B2A45,#0C1220)}
+
+/* ============ PILLS / BADGES ============ */
+.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:500;background:var(--surface);border:1px solid var(--border);color:var(--soft)}
+.pill.lime{background:var(--lime-dim);border-color:var(--lime-border);color:var(--lime)}
+.pill.red{background:rgba(255,71,87,.12);border-color:rgba(255,71,87,.3);color:var(--red)}
+.pill.blue{background:rgba(79,168,255,.12);border-color:rgba(79,168,255,.3);color:var(--blue)}
+.pill.orange{background:rgba(255,140,66,.12);border-color:rgba(255,140,66,.3);color:var(--orange)}
+.pill.purple{background:rgba(155,127,232,.12);border-color:rgba(155,127,232,.3);color:var(--purple)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--red);display:inline-block;animation:blink 1s step-start infinite}
+@keyframes blink{50%{opacity:.15}}
+
+/* ============ STATS ============ */
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px}
+.stat-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 12px;text-align:center}
+.stat-box .v{font-size:24px;color:var(--lime)}
+.stat-box .l{font-size:11px;color:var(--muted);margin-top:2px}
+
+/* ============ CARDS ============ */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:14px;transition:transform .15s}
+.card:active{transform:scale(.985)}
+.card .row{display:flex;align-items:center;gap:12px}
+.tag{display:inline-block;padding:3px 9px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.3px}
+.tag.easy{background:rgba(180,255,0,.14);color:var(--lime)}
+.tag.medium{background:rgba(255,140,66,.14);color:var(--orange)}
+.tag.hard{background:rgba(255,71,87,.14);color:var(--red)}
+
+/* ============ BUTTONS ============ */
+.btn{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;padding:16px;border-radius:16px;
+  font-size:16px;font-weight:700;letter-spacing:.4px;
+  background:var(--lime);color:#0B0E05;
+  box-shadow:0 4px 24px rgba(180,255,0,.25);
+  transition:transform .12s;
+}
+.btn:active{transform:scale(.96)}
+.btn.ghost{background:var(--surface2);color:var(--white);border:1px solid var(--border);box-shadow:none}
+.btn.small{padding:10px 14px;width:auto;font-size:13px;border-radius:12px}
+.btn.blue{background:var(--blue);box-shadow:0 4px 24px rgba(79,168,255,.25)}
+.btn.red{background:var(--red);box-shadow:0 4px 24px rgba(255,71,87,.25)}
+
+/* ============ FEED ============ */
+.feed-h{display:flex;align-items:center;justify-content:space-between;margin:22px 0 12px}
+.feed-h h2{font-size:19px}
+.post{padding:16px 0;border-bottom:1px solid var(--border)}
+.post:last-child{border-bottom:none}
+.post .row{margin-bottom:10px}
+.post .name{font-weight:700;font-size:14px}
+.post .handle{color:var(--muted);font-size:12px;margin-left:6px}
+.post .txt{font-size:14px;line-height:1.5;color:var(--soft);margin-bottom:12px}
+.post .stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.post .meta{display:flex;align-items:center;gap:18px;color:var(--muted);font-size:13px}
+.post .meta button{display:flex;align-items:center;gap:5px;color:inherit;font-size:13px;padding:4px 2px}
+.post .meta button.liked{color:var(--red)}
+.post .meta button:active{transform:scale(.9)}
+.follow-btn{padding:7px 14px;border-radius:999px;font-size:12px;font-weight:700;background:var(--lime);color:#0B0E05}
+.follow-btn.done{background:var(--surface2);color:var(--muted);border:1px solid var(--border)}
+.comments{margin-top:10px;background:var(--surface2);border-radius:12px;padding:10px 12px;display:none}
+.comments.show{display:block;animation:se .25s ease}
+.cmt{font-size:13px;color:var(--soft);padding:5px 0;border-bottom:1px solid var(--border)}
+.cmt:last-child{border-bottom:none}
+.cmt b{color:var(--white)}
+
+/* ============ RUN SCREEN ============ */
+.view-toggle{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:4px;margin-bottom:14px}
+.view-toggle button{flex:1;padding:9px;border-radius:10px;font-size:13px;font-weight:700;color:var(--muted)}
+.view-toggle button.on{background:var(--lime-dim);color:var(--lime);border:1px solid var(--lime-border)}
+#map-box{position:relative;border-radius:var(--radius);overflow:hidden;border:1px solid var(--border);background:var(--surface);height:300px;margin-bottom:14px}
+#map-box svg{position:absolute;inset:0;width:100%;height:100%}
+.map-grid{position:absolute;inset:0;background-image:
+  linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);
+  background-size:36px 36px}
+.marker{position:absolute;width:26px;height:26px;z-index:5;filter:drop-shadow(0 0 10px rgba(180,255,0,.8));transition:left .45s ease,top .45s ease;left:10%;top:48%;transform:translate(-50%,-50%)}
+.marker::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--lime)}
+.marker::after{content:'';position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(180,255,0,.5);animation:ping 1.6s ease-out infinite}
+@keyframes ping{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.4);opacity:0}}
+#road3d{position:relative;height:300px;border-radius:var(--radius);overflow:hidden;background:linear-gradient(#0E1626,#0A0F1C 60%,#07080F);border:1px solid var(--border);perspective:500px;margin-bottom:14px;display:none}
+#road3d .stripes{position:absolute;left:50%;top:-120px;bottom:-120px;width:6px;margin-left:-3px;background:repeating-linear-gradient(var(--lime) 0 44px,transparent 44px 96px);animation:roadScroll 1s linear infinite}
+@keyframes roadScroll{to{transform:translateY(80px)}}
+#road3d .horizon{position:absolute;left:10%;right:10%;top:52%;height:2px;background:rgba(180,255,0,.25);border-radius:2px;box-shadow:0 0 12px rgba(180,255,0,.3)}
+#road3d .edge{position:absolute;top:-60px;bottom:-60px;width:3px;background:rgba(255,255,255,.16);left:22%;box-shadow:0 0 8px rgba(255,255,255,.1)}
+#road3d .edge.r{left:auto;right:22%}
+.run-display{text-align:center;padding:18px 0 8px}
+.run-display .t{font-size:58px;line-height:1;color:var(--lime);text-shadow:0 0 30px rgba(180,255,0,.35)}
+.run-display .lab{color:var(--muted);font-size:12px;margin-top:4px}
+.run-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.run-stats .stat-box .v{color:var(--white)}
+.run-stats .stat-box:nth-child(2) .v{color:var(--blue)}
+.run-stats .stat-box:nth-child(3) .v{color:var(--orange)}
+.run-controls{display:flex;justify-content:center;gap:22px;margin-top:6px}
+.ctl{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;transition:transform .12s}
+.ctl:active{transform:scale(.9)}
+#btn-start{background:var(--lime);color:#0B0E05;box-shadow:0 0 24px rgba(180,255,0,.4)}
+#btn-pause{background:var(--surface2);color:var(--white);border:1px solid var(--border);display:none}
+#btn-stop{background:var(--red);color:#fff;box-shadow:0 0 24px rgba(255,71,87,.4);display:none}
+#btn-pause.live{animation:glp 2s ease-in-out infinite}
+#btn-resume{background:var(--lime);color:#0B0E05;display:none}
+
+/* summary overlay */
+#summary{
+  position:absolute;inset:0;z-index:40;background:rgba(7,8,15,.96);
+  backdrop-filter:blur(10px);
+  display:none;flex-direction:column;align-items:center;justify-content:center;
+  padding:30px;text-align:center;
+}
+#summary.show{display:flex;animation:se .3s ease}
+#summary .cup{font-size:46px;margin-bottom:10px}
+#summary h2{font-size:30px;margin-bottom:4px}
+#summary .dist{font-size:52px;color:var(--lime);line-height:1.1}
+.sum-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;margin:22px 0}
+.sum-grid .stat-box .v{color:var(--white)}
+.sum-grid .stat-box .l{font-size:10px}
+
+/* ============ DISCOVER ============ */
+.tabs{display:flex;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:4px;margin-bottom:16px}
+.tabs button{flex:1;padding:9px 4px;border-radius:10px;font-size:12px;font-weight:700;color:var(--muted)}
+.tabs button.on{background:var(--lime-dim);color:var(--lime);border:1px solid var(--lime-border)}
+.tab-pane{display:none}
+.tab-pane.on{display:block;animation:se .3s ease}
+#radar{position:relative;height:270px;border-radius:var(--radius);overflow:hidden;background:radial-gradient(circle at center,#0E1626,#0A0F1C);border:1px solid var(--border);margin-bottom:14px}
+#radar::before{content:'';position:absolute;inset:15%;border-radius:50%;border:1px dashed rgba(180,255,0,.18)}
+#radar::after{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(180,255,0,.28),transparent 90deg,transparent 360deg);animation:sweep 3s linear infinite;transform:scale(2.6) rotate(0)}
+@keyframes sweep{to{transform:scale(2.6) rotate(360deg)}}
+.rperson{position:absolute;z-index:3;text-align:center;width:60px;transform:translate(-50%,-50%);cursor:pointer}
+.rperson .dot{width:34px;height:34px;margin:0 auto;border-radius:50%;border:2px solid var(--lime);background:#0E1626;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 14px rgba(180,255,0,.35);animation:ring 2.4s ease-in-out infinite}
+@keyframes ring{50%{box-shadow:0 0 24px rgba(180,255,0,.65)}}
+.rperson .nm{font-size:10px;color:var(--soft);margin-top:4px;white-space:nowrap}
+.rperson .dist{font-size:9px;color:var(--lime)}
+.radar-ctr{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--lime);box-shadow:0 0 16px var(--lime);z-index:2}
+.radar-ctr span{position:absolute;inset:-30px;border-radius:50%;border:1px solid rgba(180,255,0,.12);}
+.route-mini{width:100%;height:52px;border-radius:8px;margin-top:10px;background:var(--surface2)}
+.route-mini svg{width:100%;height:100%}
+.meter{height:6px;background:var(--surface2);border-radius:99px;overflow:hidden;flex:1}
+.meter i{display:block;height:100%;background:var(--lime);border-radius:99px;transition:width .4s ease}
+.group-meta{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+
+/* AI */
+#ai-wrap{text-align:center;padding:10px 0}
+#ai-loading{display:none;flex-direction:column;align-items:center;gap:16px;padding:40px 0}
+#ai-loading.show{display:flex}
+.ai-ring{width:72px;height:72px;border-radius:50%;border:4px solid var(--lime-dim);border-top-color:var(--lime);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ai-steps{color:var(--muted);font-size:12px;line-height:2}
+.ai-steps b{color:var(--soft);font-weight:500}
+#ai-result{display:none;text-align:left}
+#ai-result.show{display:block;animation:se .4s ease}
+.ai-badge{display:flex;align-items:center;gap:10px;background:var(--lime-dim);border:1px solid var(--lime-border);border-radius:12px;padding:10px 14px;margin-bottom:14px;color:var(--lime);font-size:12px;font-weight:700}
+.ai-score{display:flex;align-items:center;gap:8px}
+.ai-score i{font-style:normal;display:inline-block;width:34px;height:6px;border-radius:99px;background:var(--surface2);position:relative}
+.ai-score i::after{content:'';position:absolute;left:0;top:0;bottom:0;width:var(--w);border-radius:99px;background:var(--lime)}
+ul.tips{margin:10px 0 0 18px;font-size:13px;color:var(--soft);line-height:1.9}
+
+/* ============ GROUPS ============ */
+.grp-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.grp-hd h2{font-size:20px}
+
+/* ============ PROFILE ============ */
+.pf-hero{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.pf-hero .avatar{width:64px;height:64px;border-width:3px}
+.pf-hero .nm{font-size:22px}
+.pf-hero .hd{color:var(--muted);font-size:12px;margin-top:2px}
+.ach-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ach{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 8px;text-align:center}
+.ach .ic{font-size:26px;margin-bottom:6px}
+.ach .nm{font-size:11px;color:var(--soft);font-weight:500}
+.ach.locked{opacity:.4;filter:grayscale(1)}
+.ach.locked .ic::after{content:'🔒';position:absolute;font-size:11px;transform:translate(-6px,8px)}
+.ach .ic{position:relative;display:inline-block}
+.ach.unlocked{border-color:var(--purple);box-shadow:0 0 18px rgba(155,127,232,.15)}
+.ach.unlocked .ic{filter:none}
+.chart{display:flex;align-items:flex-end;gap:8px;height:110px;padding-top:8px}
+.chart .bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.chart .bar i{width:100%;background:var(--surface2);border-radius:6px 6px 2px 2px;transition:height .5s ease}
+.chart .bar.run i{background:linear-gradient(var(--lime),rgba(180,255,0,.4))}
+.chart .bar b{font-size:10px;color:var(--muted);font-weight:500}
+.chart .bar .kd{font-size:9px;color:var(--lime);font-family:'Barlow Condensed';font-weight:600}
+
+/* section titles */
+.sec-h{display:flex;align-items:center;justify-content:space-between;margin:20px 0 12px}
+.sec-h h2{font-size:19px}
+.sec-h a{color:var(--lime);font-size:12px;font-weight:700}
+
+.toast{
+  position:absolute;left:50%;bottom:120px;transform:translateX(-50%);
+  background:var(--surface2);border:1px solid var(--lime-border);
+  color:var(--lime);padding:10px 18px;border-radius:12px;
+  font-size:13px;font-weight:700;z-index:60;
+  opacity:0;pointer-events:none;transition:opacity .3s;
+}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ HOME ============ -->
+  <section id="screen-home" class="screen active">
+    <header class="hdr">
+      <div>
+        <h1>Good <span id="greet">morning</span>, Alex</h1>
+        <div class="sub">Ready to hit the road?</div>
+      </div>
+      <div class="avatar"><div class="ph">🦊</div></div>
+    </header>
+
+    <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
+      <span class="pill lime">🔥 <span id="home-streak">7</span>-day streak</span>
+      <span class="pill"><span class="live-dot"></span> 42 runners online</span>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-box"><div class="v">126.4</div><div class="l">KM Total</div></div>
+      <div class="stat-box"><div class="v">28</div><div class="l">Runs</div></div>
+      <div class="stat-box"><div class="v">12</div><div class="l">Level</div></div>
+    </div>
+
+    <button class="btn" onclick="go('run')">▶&nbsp; START A RUN</button>
+
+    <div class="feed-h"><h2>Activity Feed</h2><span class="pill">LIVE</span></div>
+    <div id="feed"></div>
+  </section>
+
+  <!-- ============ RUN ============ -->
+  <section id="screen-run" class="screen">
+    <header class="hdr">
+      <div><h1>Run Session</h1><div class="sub" id="run-route-name">Route: Riverside Loop</div></div>
+      <span class="pill lime">GPS Ready</span>
+    </header>
+
+    <div class="view-toggle">
+      <button id="tab-map" class="on" onclick="setView('map')">🗺️ Map View</button>
+      <button id="tab-3d" onclick="setView('3d')">🧭 3D Nav</button>
+    </div>
+
+    <div id="map-box">
+      <div class="map-grid"></div>
+      <svg id="map-svg" viewBox="0 0 350 300" preserveAspectRatio="none">
+        <path id="map-path" d="" fill="none" stroke="rgba(79,168,255,.25)" stroke-width="10" stroke-linecap="round" stroke-dasharray="1 10" stroke-dashoffset="4"/>
+        <path id="map-route" d="" fill="none" stroke="rgba(180,255,0,.9)" stroke-width="4" stroke-linecap="round"/>
+        <circle id="map-progress" r="5" fill="rgba(180,255,0,.5)" opacity="0"/>
+      </svg>
+      <div class="marker" id="marker">🏃</div>
+    </div>
+
+    <div id="road3d">
+      <div class="edge"></div><div class="edge r"></div>
+      <div class="stripes"></div>
+      <div class="horizon"></div>
+    </div>
+
+    <div class="run-display">
+      <div class="t" id="run-time">00:00</div>
+      <div class="lab">ELAPSED TIME</div>
+    </div>
+
+    <div class="run-stats">
+      <div class="stat-box"><div class="v" id="run-dist">0.00</div><div class="l">KM</div></div>
+      <div class="stat-box"><div class="v" id="run-pace">—'—"</div><div class="l">PACE /KM</div></div>
+      <div class="stat-box"><div class="v" id="run-cal">0</div><div class="l">KCAL</div></div>
+    </div>
+
+    <div class="run-controls">
+      <button class="ctl" id="btn-start" onclick="startRun()">▶</button>
+      <button class="ctl" id="btn-pause" onclick="pauseRun()">⏸</button>
+      <button class="ctl" id="btn-resume" onclick="resumeRun()">▶</button>
+      <button class="ctl" id="btn-stop" onclick="stopRun()">■</button>
+    </div>
+  </section>
+
+  <!-- ============ DISCOVER ============ -->
+  <section id="screen-discover" class="screen">
+    <header class="hdr">
+      <div><h1>Explore</h1><div class="sub">Find your next adventure</div></div>
+      <span class="pill blue">📍 <span id="nearby-count">3</span> nearby</span>
+    </header>
+
+    <div class="tabs">
+      <button id="tab-nearby" class="on" onclick="setTab('nearby')">◎ Nearby</button>
+      <button id="tab-routes" onclick="setTab('routes')">🛣️ Routes</button>
+      <button id="tab-ai" onclick="setTab('ai')">✨ AI Route</button>
+    </div>
+
+    <div id="pane-nearby" class="tab-pane on">
+      <div id="radar">
+        <div class="radar-ctr"><span></span><span style="inset:-58px"></span></div>
+        <div id="radar-people"></div>
+      </div>
+      <div id="nearby-list"></div>
+    </div>
+
+    <div id="pane-routes" class="tab-pane">
+      <div id="routes-list"></div>
+    </div>
+
+    <div id="pane-ai" class="tab-pane">
+      <div id="ai-wrap">
+        <div id="ai-idle">
+          <p style="color:var(--muted);font-size:13px;margin:8px 0 18px;line-height:1.6">
+            Tell us how you feel, and our AI will craft the perfect route for today.<br>
+            <b style="color:var(--soft)">Preferred distance: 8–10 km · Mixed terrain</b>
+          </p>
+          <button class="btn" onclick="getAIRoute()">✨ GET MY ROUTE</button>
+        </div>
+        <div id="ai-loading">
+          <div class="ai-ring"></div>
+          <div class="ai-steps">
+            <div><b>Reading your running profile…</b></div>
+            <div>Analysing 1,240 routes nearby</div>
+            <div>Checking traffic &amp; weather</div>
+          </div>
+        </div>
+        <div id="ai-result"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GROUPS ============ -->
+  <section id="screen-groups" class="screen">
+    <header class="hdr">
+      <div><h1>Group Runs</h1><div class="sub">Run together, go further</div></div>
+      <span class="pill lime">+ <span id="groups-total">3</span> this week</span>
+    </header>
+    <div id="groups-list"></div>
+  </section>
+
+  <!-- ============ PROFILE ============ -->
+  <section id="screen-profile" class="screen">
+    <div class="pf-hero">
+      <div class="avatar"><div class="ph">🦊</div></div>
+      <div>
+        <div class="nm">Alex Rivers</div>
+        <div class="hd">@alexruns · Level 12 Runner</div>
+      </div>
+      <button class="btn small blue" style="margin-left:auto" onclick="toast('Profile editing coming soon')">✏️ Edit</button>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-box"><div class="v">126.4</div><div class="l">KM Total</div></div>
+      <div class="stat-box"><div class="v">28</div><div class="l">Runs</div></div>
+      <div class="stat-box"><div class="v">7</div><div class="l">Day Streak</div></div>
+    </div>
+    <div class="stat-row" style="grid-template-columns:repeat(2,1fr)">
+      <div class="stat-box"><div class="v" style="color:var(--blue)">342</div><div class="l">Followers</div></div>
+      <div class="stat-box"><div class="v" style="color:var(--blue)">218</div><div class="l">Following</div></div>
+    </div>
+
+    <div class="sec-h"><h2>This Week</h2><span class="pill">21.4 km</span></div>
+    <div class="card">
+      <div class="chart" id="weekly-chart"></div>
+    </div>
+
+    <div class="sec-h"><h2>Achievements</h2><span class="pill purple">5 / 12</span></div>
+    <div class="ach-grid" id="achievements"></div>
+  </section>
+
+  <!-- ============ SUMMARY ============ -->
+  <div id="summary">
+    <div class="cup">🏆</div>
+    <h2>Run Complete!</h2>
+    <div style="color:var(--muted);font-size:13px;margin-top:4px">Great pace, Alex. Keep it up!</div>
+    <div class="dist" id="sum-dist">5.24</div>
+    <div class="lab" style="color:var(--muted);font-size:12px;margin-top:2px">KILOMETERS</div>
+    <div class="sum-grid">
+      <div class="stat-box"><div class="v" id="sum-time">00:31:24</div><div class="l">TIME</div></div>
+      <div class="stat-box"><div class="v" id="sum-pace">5'59"</div><div class="l">PACE</div></div>
+      <div class="stat-box"><div class="v" id="sum-cal">342</div><div class="l">KCAL</div></div>
+    </div>
+    <button class="btn" style="margin-bottom:10px" onclick="shareRun()">📣 SHARE RUN</button>
+    <button class="btn ghost" onclick="closeSummary()">↻ NEW RUN</button>
+  </div>
+
+  <!-- ============ NAV ============ -->
+  <nav id="nav">
+    <button class="nav-item active" data-s="home" onclick="go('home')"><span class="ico">⌂</span>Home</button>
+    <button class="nav-item" data-s="discover" onclick="go('discover')"><span class="ico">◎</span>Explore</button>
+    <button id="nav-run" onclick="go('run')">▶</button>
+    <button class="nav-item" data-s="groups" onclick="go('groups')"><span class="ico">👥</span>Groups</button>
+    <button class="nav-item" data-s="profile" onclick="go('profile')"><span class="ico">◉</span>Profile</button>
+  </nav>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* ================= STATE ================= */
+const state = {
+  user: { name:'Alex', streak:7 },
+  screen:'home',
+  run: { running:false, paused:false, start:0, elapsed:0, dist:0, time:0, route:null },
+  viewedRoute:null,
+  posts:[
+    { id:1, name:'Maya Chen', handle:'@mayaruns', avatar:'🏃‍♀️', txt:'Morning tempo on the riverside — legs felt great today! 🎉', d:8.4, p:"5'12\"", e:68, likes:34, liked:false, comments:[], commentCount:4 },
+    { id:2, name:'Daniel Okafor', handle:'@doka', avatar:'🏃', txt:'Exploring the northern trails. Elevation is no joke out here 😅', d:12.6, p:"6'04\"", e:214, likes:19, liked:false, comments:[], commentCount:2 },
+    { id:3, name:'Sofia Ramirez', handle:'@sofia_runs', avatar:'👟', txt:'First sub-25 5K!! Months of work finally paying off 🔥🔥', d:5.0, p:"4'58\"", e:42, likes:56, liked:false, comments:[], commentCount:9 }
+  ],
+  groups:[
+    { id:1, name:'Sunrise Riverside 10K', org:'Maya Chen', emoji:'🌅', route:'Riverside Loop', time:'Sat · 6:00 AM', dist:'10.0 km', pace:'5:20', max:20, cur:14, joined:false },
+    { id:2, name:'Hill Sprints Session', org:'Coach Daniel', emoji:'⛰️', route:'Northview Hills', time:'Wed · 6:30 PM', dist:'6.4 km', pace:'4:45', max:12, cur:9, joined:false },
+    { id:3, name:'Easy Evening 5K', org:'Sofia Ramirez', emoji:'🌆', route:'Park Loop', time:'Fri · 7:00 PM', dist:'5.0 km', pace:'6:15', max:30, cur:11, joined:false }
+  ],
+  routes:[
+    { id:1, name:'Riverside Loop', d:'8.2 km', elev:64, diff:'easy', rate:4.8, runners:1240, path:'M20,150 C60,80 110,210 170,130 C230,60 300,190 330,140' },
+    { id:2, name:'Northview Hills', d:'12.6 km', elev:432, diff:'hard', rate:4.6, runners:540, path:'M20,210 C70,140 90,80 150,120 C210,160 250,90 330,140' },
+    { id:3, name:'Park Loop', d:'5.0 km', elev:38, diff:'easy', rate:4.9, runners:2100, path:'M20,120 C100,60 240,60 330,120 C240,180 100,180 20,120' },
+    { id:4, name:'Lakeview Trail', d:'10.0 km', elev:210, diff:'medium', rate:4.7, runners:860, path:'M20,80 C80,200 140,60 220,170 C280,220 310,110 330,150' }
+  ],
+  nearby:[
+    { id:1, name:'Zoe', emoji:'🏃‍♀️', x:26, y:30, d:'1.2 km', followed:false },
+    { id:2, name:'Sam', emoji:'🏃', x:72, y:38, d:'2.1 km', followed:false },
+    { id:3, name:'Ava', emoji:'👟', x:34, y:74, d:'2.8 km', followed:false },
+    { id:4, name:'Leo', emoji:'🏃‍♂️', x:78, y:68, d:'3.4 km', followed:false }
+  ],
+  achievements:[
+    { id:1, name:'First Run', ic:'🌱', on:true },
+    { id:2, name:'10 KM Club', ic:'🥉', on:true },
+    { id:3, name:'Week Streak', ic:'🔥', on:true },
+    { id:4, name:'Hill Master', ic:'⛰️', on:true },
+    { id:5, name:'Speedster', ic:'⚡', on:false },
+    { id:6, name:'Century Club', ic:'💯', on:false },
+    { id:7, name:'Night Owl', ic:'🦉', on:false },
+    { id:8, name:'Socialite', ic:'💬', on:false },
+    { id:9, name:'Iron Legs', ic:'🦵', on:false }
+  ],
+  week:[{d:'M',v:4.2},{d:'T',v:0},{d:'W',v:6.8},{d:'T',v:0},{d:'F',v:5.4},{d:'S',v:0},{d:'S',v:0}]
+};
+
+/* ================= NAV ================= */
+function go(s){
+  if(s==='run' && state.run.running && state.screen!=='run') s='run';
+  state.screen=s;
+  document.querySelectorAll('.screen').forEach(el=>el.classList.remove('active'));
+  document.getElementById('screen-'+s).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active', b.dataset.s===s));
+  if(s==='run'){ setView(state.run.view||'map'); if(state.viewedRoute) document.getElementById('run-route-name').textContent='Route: '+state.viewedRoute; }
+  if(s==='home') updateHomeStats();
+}
+
+/* ================= FEED ================= */
+function renderFeed(){
+  const f=document.getElementById('feed'); f.innerHTML='';
+  state.posts.forEach(p=>{
+    const el=document.createElement('div'); el.className='post';
+    el.innerHTML=`
+      <div class="row">
+        <div class="avatar" style="width:36px;height:36px"><div class="ph" style="font-size:15px">${p.avatar}</div></div>
+        <div style="flex:1"><div class="name">${p.name}<span class="handle">${p.handle}</span></div>
+          <div style="font-size:11px;color:var(--muted)">2h ago · ${p.d} km · ${p.p} · ▲ ${p.e}m</div></div>
+        <button class="follow-btn ${p.followed?'done':''}" onclick="follow(${p.id})">${p.followed?'✓ Following':'Follow'}</button>
+      </div>
+      <div class="txt">${p.txt}</div>
+      <div class="meta">
+        <button class="${p.liked?'liked':''}" onclick="likePost(${p.id})">${p.liked?'♥':'♡'} <span>${p.likes+(p.liked?1:0)}</span></button>
+        <button onclick="toggleComments(${p.id})">💬 <span>${p.commentCount}</span></button>
+        <button onclick="toast('Sharing…')">↗ Share</button>
+      </div>
+      <div class="comments" id="cmts-${p.id}">
+        ${p.comments.map(c=>`<div class="cmt"><b>${c.n}:</b> ${c.t}</div>`).join('')}
+        ${p.commentCount>p.comments.length?`<div class="cmt" style="color:var(--muted)">+ ${p.commentCount-p.comments.length} more</div>`:''}
+      </div>`;
+    f.appendChild(el);
+  });
+}
+function likePost(id){ const p=state.posts.find(x=>x.id===id); p.liked=!p.liked; renderFeed(); }
+function follow(id){ const p=state.posts.find(x=>x.id===id); p.followed=!p.followed; toast(p.followed?`You now follow ${p.name}`:'Unfollowed'); renderFeed(); }
+function toggleComments(id){ const el=document.getElementById('cmts-'+id); el.classList.toggle('show'); }
+
+/* ================= RUN ================= */
+const PATH='M20,150 C60,80 110,210 170,130 C230,60 300,190 330,140';
+let raf=null, progress=0;
+function setView(v){
+  state.run.view=v;
+  document.getElementById('tab-map').classList.toggle('on',v==='map');
+  document.getElementById('tab-3d').classList.toggle('on',v==='3d');
+  document.getElementById('map-box').style.display=v==='map'?'block':'none';
+  document.getElementById('road3d').style.display=v==='3d'?'block':'none';
+  if(v==='3d'&&state.run.running&&!state.run.paused)startRoad();
+}
+function startRoad(){ const r=document.getElementById('road3d'); r.style.display='block'; r.querySelector('.stripes').style.animationPlayState='running'; }
+function startRun(){
+  if(state.run.running)return;
+  state.run.running=true; state.run.paused=false;
+  state.run.start=Date.now()-state.run.elapsed;
+  document.getElementById('btn-start').style.display='none';
+  document.getElementById('btn-pause').style.display='flex';
+  document.getElementById('btn-stop').style.display='flex';
+  document.getElementById('btn-pause').classList.add('live');
+  document.getElementById('btn-resume').style.display='none';
+  tick(); if(state.run.view==='3d')startRoad();
+}
+function tick(){
+  if(!state.run.running||state.run.paused)return;
+  state.run.elapsed=Date.now()-state.run.start;
+  const t=state.run.elapsed/1000;
+  state.run.dist=Math.min(15, t*0.00278);
+  const secs=Math.floor(t), mm=String(Math.floor(secs/60)).padStart(2,'0'), ss=String(secs%60).padStart(2,'0');
+  document.getElementById('run-time').textContent=`${mm}:${ss}`;
+  document.getElementById('run-dist').textContent=state.run.dist.toFixed(2);
+  const pace=state.run.dist>0? Math.floor(t/state.run.dist/60)+"'"+(String(Math.floor((t/state.run.dist)%1*60)).padStart(2,'0'))+'"' : "—'—\"";
+  document.getElementById('run-pace').textContent=pace;
+  document.getElementById('run-cal').textContent=Math.floor(state.run.dist*64);
+  const path=document.getElementById('map-route');
+  progress=Math.min(1,(state.run.dist/10));
+  path.style.strokeDasharray=`${LEN}`;
+  path.style.strokeDashoffset=LEN*(1-progress);
+  const pt=path.getPointAtLength(progress*LEN);
+  const mk=document.getElementById('marker');
+  mk.style.left=(pt.x/350*100)+'%';
+  mk.style.top=(pt.y/300*100)+'%';
+  const mp=document.getElementById('map-progress');
+  mp.setAttribute('cx',pt.x); mp.setAttribute('cy',pt.y);
+  mp.setAttribute('r',5+progress*10);
+  mp.setAttribute('opacity',progress>0?1:0);
+  raf=requestAnimationFrame(tick);
+}
+function pauseRun(){
+  state.run.paused=true; state.run.elapsed=Date.now()-state.run.start;
+  document.getElementById('btn-pause').style.display='none';
+  document.getElementById('btn-resume').style.display='flex';
+  document.getElementById('btn-stop').style.display='flex';
+  document.getElementById('road3d').querySelector('.stripes').style.animationPlayState='paused';
+  cancelAnimationFrame(raf);
+}
+function resumeRun(){
+  state.run.paused=false; state.run.start=Date.now()-state.run.elapsed;
+  document.getElementById('btn-resume').style.display='none';
+  document.getElementById('btn-pause').style.display='flex';
+  document.getElementById('road3d').querySelector('.stripes').style.animationPlayState='running';
+  tick();
+}
+function stopRun(){
+  cancelAnimationFrame(raf);
+  document.getElementById('btn-start').style.display='flex';
+  document.getElementById('btn-pause').style.display='none';
+  document.getElementById('btn-stop').style.display='none';
+  document.getElementById('btn-resume').style.display='none';
+  document.getElementById('road3d').querySelector('.stripes').style.animationPlayState='paused';
+  const d=state.run.dist, t=state.run.elapsed/1000;
+  document.getElementById('sum-dist').textContent=d.toFixed(2);
+  const hh=String(Math.floor(t/3600)).padStart(2,'0'), mm=String(Math.floor(t%3600/60)).padStart(2,'0'), ss=String(Math.floor(t%60)).padStart(2,'0');
+  document.getElementById('sum-time').textContent=`${hh}:${mm}:${ss}`;
+  document.getElementById('sum-pace').textContent=state.run.dist>0? Math.floor(t/state.run.dist/60)+"'"+(String(Math.floor((t/state.run.dist)%1*60)).padStart(2,'0'))+'"' : "0'00\"";
+  document.getElementById('sum-cal').textContent=Math.floor(d*64);
+  document.getElementById('summary').classList.add('show');
+  state.run.running=false; state.run.paused=false; state.run.elapsed=0; state.run.dist=0; progress=0;
+  document.getElementById('run-time').textContent='00:00';
+  document.getElementById('run-dist').textContent='0.00';
+  document.getElementById('run-pace').textContent="—'—\"";
+  document.getElementById('run-cal').textContent='0';
+  document.getElementById('map-progress').setAttribute('opacity',0);
+  const mk=document.getElementById('marker');
+  mk.style.left=(P0.x/350*100)+'%'; mk.style.top=(P0.y/300*100)+'%';
+}
+function closeSummary(){ document.getElementById('summary').classList.remove('show'); }
+function shareRun(){
+  closeSummary();
+  const p={ id:state.posts.length+1, name:'Alex Rivers', handle:'@alexruns', avatar:'🦊',
+    txt:`Just crushed ${document.getElementById('sum-dist').textContent} km at ${document.getElementById('sum-pace').textContent} pace! 💪`,
+    d:parseFloat(document.getElementById('sum-dist').textContent), p:document.getElementById('sum-pace').textContent,
+    e:Math.floor(document.getElementById('sum-dist').textContent*26), likes:0, liked:false, comments:[], commentCount:0 };
+  state.posts.unshift(p);
+  renderFeed();
+  toast('Run shared to your feed 🎉');
+}
+
+/* ================= DISCOVER ================= */
+function setTab(t){
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on', b.id==='tab-'+t));
+  ['nearby','routes','ai'].forEach(x=>document.getElementById('pane-'+x).classList.toggle('on',x===t));
+}
+function renderRadar(){
+  const el=document.getElementById('radar-people'); el.innerHTML='';
+  state.nearby.forEach(p=>{
+    const d=document.createElement('div'); d.className='rperson';
+    d.style.left=p.x+'%'; d.style.top=p.y+'%';
+    d.innerHTML=`<div class="dot">${p.emoji}</div><div class="nm">${p.name}</div><div class="dist">${p.d}</div>`;
+    d.onclick=()=>{
+      p.followed=!p.followed;
+      toast(p.followed?`Following ${p.name}`:`Unfollowed ${p.name}`);
+      renderRadar();
+    };
+    if(p.followed){ d.querySelector('.dot').style.borderColor='var(--purple)'; d.querySelector('.dot').style.boxShadow='0 0 14px rgba(155,127,232,.6)'; }
+    el.appendChild(d);
+  });
+  document.getElementById('nearby-count').textContent=state.nearby.length;
+}
+function renderNearbyList(){
+  const el=document.getElementById('nearby-list');
+  el.innerHTML=state.nearby.map(p=>`
+    <div class="card"><div class="row">
+      <div class="avatar" style="width:40px;height:40px"><div class="ph" style="font-size:16px">${p.emoji}</div></div>
+      <div style="flex:1"><div style="font-weight:700">${p.name} <span style="color:var(--muted);font-weight:400;font-size:12px">· ${p.d} away</span></div>
+      <div style="font-size:12px;color:var(--muted)">Pace 5'20\" · Running now</div></div>
+      <button class="btn small ${p.followed?'ghost':''}" onclick="followNearby(${p.id})">${p.followed?'✓ Following':'Follow'}</button>
+    </div></div>`).join('');
+}
+function followNearby(id){ const p=state.nearby.find(x=>x.id===id); p.followed=!p.followed; renderNearbyList(); renderRadar(); }
+
+function renderRoutes(){
+  const el=document.getElementById('routes-list');
+  el.innerHTML=state.routes.map(r=>`
+    <div class="card">
+      <div class="row">
+        <div style="flex:1">
+          <div style="font-weight:700;font-size:15px">${r.name}</div>
+          <div style="font-size:12px;color:var(--muted);margin:3px 0 8px">${r.d} · ▲ ${r.elev}m · ⭐ ${r.rate} · ${r.runners.toLocaleString()} runners</div>
+          <div style="display:flex;gap:6px"><span class="tag ${r.diff}">${r.diff.toUpperCase()}</span>
+          <span class="pill" style="padding:3px 9px">${r.p}</span></div>
+        </div>
+      </div>
+      <div class="route-mini"><svg viewBox="0 0 350 52" preserveAspectRatio="none"><path d="${r.path}" fill="none" stroke="${r.diff==='easy'?'var(--lime)':r.diff==='medium'?'var(--orange)':'var(--red)'}" stroke-width="3" stroke-linecap="round"/></svg></div>
+      <button class="btn small lime" style="margin-top:10px" onclick="startRoute('${r.name}')">▶ START THIS ROUTE</button>
+    </div>`).join('');
+}
+function startRoute(name){
+  state.viewedRoute=name;
+  go('run');
+  toast(`Route "${name}" loaded`);
+}
+
+/* AI */
+const AI={
+  name:'Sunset Hills Escape',
+  d:'9.6 km', elev:182, diff:'medium', time:'58 min', terrain:'Mixed (trail + asphalt)',
+  safety:92,
+  desc:'A scenic loop that opens with a steady climb through the shaded Northview pines, rewards you with a 3 km downhill stretch, and finishes along the calm Lakeview boardwalk. Sunset lighting makes the last kilometre unforgettable.',
+  tips:['Start conservatively — the first 2 km are the hardest','Hydrate at the fountain at km 4 (trailhead)','Finish with strides on the flat boardwalk'],
+  highlights:['Pine ridge overlook at km 2.5','Old wooden bridge at km 5.8','Lakeview pier photo spot at km 8.1']
+};
+function getAIRoute(){
+  document.getElementById('ai-idle').style.display='none';
+  const l=document.getElementById('ai-loading'); l.classList.add('show');
+  setTimeout(()=>{
+    l.classList.remove('show');
+    const r=document.getElementById('ai-result');
+    r.innerHTML=`
+      <div class="ai-badge">✨ AI ROUTE ADVISOR <span style="margin-left:auto">92% match</span></div>
+      <div style="font-size:22px;font-weight:700">${AI.name}</div>
+      <div style="color:var(--muted);font-size:13px;margin:4px 0 14px">${AI.d} · ${AI.time} · ${AI.terrain}</div>
+      <div class="stat-row" style="grid-template-columns:repeat(3,1fr)">
+        <div class="stat-box"><div class="v" style="color:var(--orange)">${AI.elev}m</div><div class="l">ELEVATION</div></div>
+        <div class="stat-box"><div class="v" style="color:var(--white)">${AI.d}</div><div class="l">DISTANCE</div></div>
+        <div class="stat-box"><div class="v" style="color:var(--lime)">${AI.safety}%</div><div class="l">SAFETY</div></div>
+      </div>
+      <div class="stat-box" style="margin-bottom:12px"><div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:8px"><span>DIFFICULTY</span><span style="color:var(--orange)">${AI.diff.toUpperCase()}</span></div>
+        <div class="ai-score"><i style="--w:55%"></i></div></div>
+      <p style="color:var(--soft);font-size:13px;line-height:1.7">${AI.desc}</p>
+      <div class="sec-h"><h2>Coach Tips</h2></div>
+      <ul class="tips">${AI.tips.map(t=>`<li>${t}</li>`).join('')}</ul>
+      <div class="sec-h"><h2>Highlights</h2></div>
+      <ul class="tips">${AI.highlights.map(t=>`<li>✨ ${t}</li>`).join('')}</ul>
+      <button class="btn" style="margin-top:18px" onclick="startRoute('${AI.name}')">▶ START THIS ROUTE</button>`;
+    r.classList.add('show');
+  },2600);
+}
+
+/* ================= GROUPS ================= */
+function renderGroups(){
+  const el=document.getElementById('groups-list'); el.innerHTML='';
+  state.groups.forEach(g=>{
+    const pct=Math.round(g.cur/g.max*100);
+    el.innerHTML+=`
+    <div class="card">
+      <div class="row">
+        <div style="font-size:28px">${g.emoji}</div>
+        <div style="flex:1">
+          <div style="font-weight:700;font-size:15px">${g.name}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">${g.time} · by ${g.org}</div>
+        </div>
+        <span class="pill">${g.dist}</span>
+      </div>
+      <div class="group-meta">
+        <div style="display:flex;align-items:center;gap:10px;flex:1">
+          <div class="meter"><i style="width:${pct}%"></i></div>
+          <span style="font-size:12px;color:var(--soft)">${g.cur}/${g.max}</span>
+        </div>
+        <button class="btn small ${g.joined?'red':''}" style="margin-left:12px" onclick="toggleGroup(${g.id})">${g.joined?'✕ Leave Run':'+ Join Run'}</button>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:8px">${g.route} · Pace ${g.pace}/km</div>
+    </div>`;
+  });
+  document.getElementById('groups-total').textContent=state.groups.length;
+}
+function toggleGroup(id){
+  const g=state.groups.find(x=>x.id===id);
+  g.joined=!g.joined; g.cur+=g.joined?1:-1;
+  renderGroups();
+  toast(g.joined?`Joined "${g.name}" 🎉`:'Left the run');
+}
+
+/* ================= PROFILE ================= */
+function renderChart(){
+  const el=document.getElementById('weekly-chart'); el.innerHTML='';
+  const max=Math.max(...state.week.map(d=>d.v),1);
+  state.week.forEach((d,i)=>{
+    const div=document.createElement('div'); div.className='bar';
+    div.innerHTML=`<div class="kd">${d.v?d.v.toFixed(1):''}</div>
+      <i style="height:${d.v?Math.max(8,d.v/max*100):4}%" class="${d.v?'run':''}"></i>
+      <b>${d.d}</b>`;
+    el.appendChild(div);
+  });
+}
+function renderAch(){
+  const el=document.getElementById('achievements');
+  el.innerHTML=state.achievements.map(a=>`
+    <div class="ach ${a.on?'unlocked':'locked'}">
+      <div class="ic">${a.ic}</div>
+      <div class="nm">${a.name}</div>
+    </div>`).join('');
+}
+
+/* ================= MISC ================= */
+function updateHomeStats(){
+  const h=new Date().getHours();
+  document.getElementById('greet').textContent = h<12?'morning':h<18?'afternoon':'evening';
+}
+let toastTimer=null;
+function toast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2200);
+}
+
+/* ================= INIT ================= */
+document.getElementById('map-route').setAttribute('d',PATH);
+document.getElementById('map-path').setAttribute('d',PATH);
+const LEN=document.getElementById('map-route').getTotalLength();
+document.getElementById('map-route').style.strokeDasharray=`${LEN}`;
+document.getElementById('map-route').style.strokeDashoffset=LEN;
+document.getElementById('map-path').style.strokeDasharray='1 10';
+const P0=document.getElementById('map-route').getPointAtLength(0);
+document.getElementById('marker').style.left=(P0.x/350*100)+'%';
+document.getElementById('marker').style.top=(P0.y/300*100)+'%';
+renderFeed(); renderRadar(); renderNearbyList(); renderRoutes(); renderGroups(); renderChart(); renderAch(); updateHomeStats();
+</script>
+</body>
+</html>
