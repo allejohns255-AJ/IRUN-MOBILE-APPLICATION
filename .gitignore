@@ -1,0 +1,4 @@
+# Large Valhalla downloads (regenerate via download-tanzania.cmd, >100MB GitHub limit)
+backend/custom_files/valhalla_tiles.tar
+backend/custom_files/tanzania-latest.osm.pbf
+backend/custom_files/timezones.sqlite

@@ -307,7 +307,7 @@ const MAP_PTS: [number, number][] = [[0.08, 0.82], [0.18, 0.62], [0.32, 0.52], [
 const DEST: LatLng = [-6.7547, 39.2602];
 const USER_LOC: LatLng = [-6.7924, 39.2083];
 
-function RealMap({ current, snapped, route }: { current: LatLng | null; snapped: LatLng[]; route: LatLng[] }) {
+function RealMap({ current, snapped, route, dest }: { current: LatLng | null; snapped: LatLng[]; route: LatLng[]; dest: LatLng }) {
   const mapRef = useRef<MapView>(null);
   useEffect(() => {
     if (current) {
@@ -347,7 +347,7 @@ function RealMap({ current, snapped, route }: { current: LatLng | null; snapped:
           </View>
         </Marker>
       )}
-      <Marker coordinate={{ latitude: DEST[0], longitude: DEST[1] }} pinColor={T.red} />
+      <Marker coordinate={{ latitude: dest[0], longitude: dest[1] }} pinColor={T.red} />
     </MapView>
   );
 }
@@ -441,7 +441,7 @@ function Nav3D({ running }: { running: boolean }) {
   );
 }
 
-function RunScreen() {
+function RunScreen({ target, onShareRun }: { target: LatLng | null; onShareRun: (km: number, pace: string) => void }) {
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const [secs, setSecs] = useState(0);
@@ -453,6 +453,7 @@ function RunScreen() {
   const [current, setCurrent] = useState<LatLng | null>(null);
   const [snapped, setSnapped] = useState<LatLng[]>([]);
   const [route, setRoute] = useState<LatLng[]>([]);
+  const dest = target ?? DEST;
   const subRef = useRef<Location.LocationSubscription | null>(null);
   const lastRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const trackRef = useRef<LatLng[]>([]);
@@ -502,7 +503,7 @@ function RunScreen() {
             valhallaTrace(track.slice(-60)).then(setSnapped).catch(() => { });
           }
           if (n % 12 === 0) {
-            valhallaRoute(track[track.length - 1], DEST).then(setRoute).catch(() => { });
+            valhallaRoute(track[track.length - 1], dest).then(setRoute).catch(() => { });
           }
         },
         () => setGps('denied')
@@ -578,9 +579,12 @@ function RunScreen() {
           ))}
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Pressable style={({ pressed }) => [{
-            flex: 1, paddingVertical: 13, borderRadius: 13, backgroundColor: T.limeDim, borderWidth: 1, borderColor: T.limeB, alignItems: 'center',
-          }, pressed && { transform: [{ scale: 0.96 }] }]}>
+          <Pressable
+            onPress={() => onShareRun(dist, calcPace(secs, dist))}
+            style={({ pressed }) => [{
+              flex: 1, paddingVertical: 13, borderRadius: 13, backgroundColor: T.limeDim, borderWidth: 1, borderColor: T.limeB, alignItems: 'center',
+            }, pressed && { transform: [{ scale: 0.96 }] }]}
+          >
             <Text style={{ color: T.lime, fontWeight: '700', fontSize: 14 }}>↗ Share Run</Text>
           </Pressable>
           <Pressable onPress={reset} style={({ pressed }) => [{
@@ -619,7 +623,7 @@ function RunScreen() {
 
       <View style={{ marginHorizontal: 20, borderRadius: 22, overflow: 'hidden', height: 218, position: 'relative' }}>
         {runMode === 'live' ? (
-          <RealMap current={current} snapped={snapped} route={route} />
+          <RealMap current={current} snapped={snapped} route={route} dest={dest} />
         ) : runMode === 'map' ? (
           <RunMap running={running} />
         ) : (
@@ -760,28 +764,28 @@ function Radar() {
   );
 }
 
-function HexMap() {
+function HexMap({ center }: { center: LatLng }) {
   const data = useMemo(() => {
     const res = 9;
-    const userHex = latLngToCell(USER_LOC[0], USER_LOC[1], res);
+    const userHex = latLngToCell(center[0], center[1], res);
     const ring = gridDisk(userHex, 2);
-    const center = cellToLatLng(userHex);
+    const hexCenter = cellToLatLng(userHex);
     const bnd = cellToBoundary(userHex);
     const edgeDeg = haversine({ latitude: bnd[0][0], longitude: bnd[0][1] }, { latitude: bnd[1][0], longitude: bnd[1][1] }) / 111320;
     const scale = 15 / edgeDeg;
     const proj = (lat: number, lng: number) => ({
-      x: (lng - center[1]) * Math.cos((center[0] * Math.PI) / 180) * scale,
-      y: (center[0] - lat) * scale,
+      x: (lng - hexCenter[1]) * Math.cos((hexCenter[0] * Math.PI) / 180) * scale,
+      y: (hexCenter[0] - lat) * scale,
     });
     const runners = [
-      { name: 'Amara O.', lat: USER_LOC[0] + 0.004, lng: USER_LOC[1] + 0.003, active: true },
-      { name: 'Kofi M.', lat: USER_LOC[0] - 0.003, lng: USER_LOC[1] + 0.005, active: true },
-      { name: 'Zara I.', lat: USER_LOC[0] + 0.005, lng: USER_LOC[1] - 0.004, active: false },
-      { name: 'David N.', lat: USER_LOC[0] - 0.006, lng: USER_LOC[1] - 0.005, active: true },
-      { name: 'Lena K.', lat: USER_LOC[0] + 0.001, lng: USER_LOC[1] + 0.006, active: true },
-      { name: 'Ben T.', lat: USER_LOC[0] - 0.002, lng: USER_LOC[1] - 0.006, active: false },
-      { name: 'Sara M.', lat: USER_LOC[0] + 0.006, lng: USER_LOC[1] + 0.002, active: true },
-      { name: 'Tom O.', lat: USER_LOC[0] - 0.005, lng: USER_LOC[1] + 0.001, active: true },
+      { name: 'Amara O.', lat: center[0] + 0.004, lng: center[1] + 0.003, active: true },
+      { name: 'Kofi M.', lat: center[0] - 0.003, lng: center[1] + 0.005, active: true },
+      { name: 'Zara I.', lat: center[0] + 0.005, lng: center[1] - 0.004, active: false },
+      { name: 'David N.', lat: center[0] - 0.006, lng: center[1] - 0.005, active: true },
+      { name: 'Lena K.', lat: center[0] + 0.001, lng: center[1] + 0.006, active: true },
+      { name: 'Ben T.', lat: center[0] - 0.002, lng: center[1] - 0.006, active: false },
+      { name: 'Sara M.', lat: center[0] + 0.006, lng: center[1] + 0.002, active: true },
+      { name: 'Tom O.', lat: center[0] - 0.005, lng: center[1] + 0.001, active: true },
     ];
     const counts: Record<string, number> = {};
     runners.forEach((r) => {
@@ -811,7 +815,7 @@ function HexMap() {
       return { ...proj(c[0], c[1]), active: r.active, name: r.name };
     });
     return { hexes, dots, minX, minY, W, H };
-  }, []);
+  }, [center]);
 
   return (
     <View style={{ backgroundColor: T.sf, borderRadius: 16, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: T.brd }}>
@@ -850,10 +854,28 @@ function HexMap() {
   );
 }
 
-function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
+function DiscoverScreen({ onStartRun }: { onStartRun: (target?: LatLng) => void }) {
   const [discTab, setDiscTab] = useState<'nearby' | 'routes' | 'ai'>('nearby');
   const [aiRoute, setAiRoute] = useState<AiRoute | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [userLoc, setUserLoc] = useState<LatLng | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (alive && pos.coords.latitude != null && pos.coords.longitude != null) {
+          setUserLoc([pos.coords.latitude, pos.coords.longitude]);
+        }
+      } catch { }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const nearbyRunners = [
     { name: 'Amara O.', dist: '0.8km', pace: '5:30', level: 'Pro', active: true, lc: T.lime },
@@ -863,9 +885,9 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
   ];
 
   const routes = [
-    { name: 'Coastal Loop', dist: 5.2, elev: 45, rating: 4.8, runners: 95, diff: 'Easy', color: T.lime, path: 'M0,50 Q50,38 100,32 T200,28 T300,18' },
-    { name: 'City Center', dist: 7.8, elev: 120, rating: 4.6, runners: 67, diff: 'Medium', color: T.blue, path: 'M0,50 Q40,42 100,22 T200,30 T300,12' },
-    { name: 'Forest Trail', dist: 12.0, elev: 280, rating: 4.9, runners: 34, diff: 'Hard', color: T.ora, path: 'M0,50 Q30,45 100,16 T200,8 T300,4' },
+    { name: 'Coastal Loop', dist: 5.2, elev: 45, rating: 4.8, runners: 95, diff: 'Easy', color: T.lime, path: 'M0,50 Q50,38 100,32 T200,28 T300,18', target: [-6.7547, 39.2602] as LatLng },
+    { name: 'City Center', dist: 7.8, elev: 120, rating: 4.6, runners: 67, diff: 'Medium', color: T.blue, path: 'M0,50 Q40,42 100,22 T200,30 T300,12', target: [-6.777, 39.209] as LatLng },
+    { name: 'Forest Trail', dist: 12.0, elev: 280, rating: 4.9, runners: 34, diff: 'Hard', color: T.ora, path: 'M0,50 Q30,45 100,16 T200,8 T300,4', target: [-6.8783, 39.144] as LatLng },
   ];
 
   const generate = async () => {
@@ -932,7 +954,7 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
         {discTab === 'nearby' && (
           <>
             <Radar />
-            <HexMap />
+            <HexMap center={userLoc ?? USER_LOC} />
             {nearbyRunners.map((r, i) => (
               <View key={r.name} style={{ backgroundColor: T.sf, borderRadius: 16, padding: 13, marginBottom: 10, borderWidth: 1, borderColor: T.brd, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ position: 'relative' }}>
@@ -981,7 +1003,7 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
               <Text style={{ color: T.mut, fontSize: 13 }}>👟 {rt.runners}</Text>
             </View>
             <Pressable
-              onPress={onStartRun}
+              onPress={() => onStartRun(rt.target)}
               style={({ pressed }) => [{
                 paddingVertical: 10, borderRadius: 12, alignItems: 'center',
                 borderWidth: 1, borderColor: `${rt.color}45`, backgroundColor: `${rt.color}0F`,
@@ -1063,7 +1085,7 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
                   </>
                 )}
                 <Pressable
-                  onPress={onStartRun}
+                  onPress={() => onStartRun()}
                   style={({ pressed }) => [{
                     marginTop: 14, paddingVertical: 12, borderRadius: 12, alignItems: 'center', backgroundColor: '#9BD80A',
                   }, pressed && { transform: [{ scale: 0.97 }] }]}
@@ -1244,6 +1266,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
   const [feed, setFeed] = useState<FeedPost[]>(INITIAL_FEED);
   const [groups, setGroups] = useState<Group[]>(INITIAL_GROUPS);
+  const [runTarget, setRunTarget] = useState<LatLng | null>(null);
 
   const toggleLike = (id: number) => {
     setFeed((f) => f.map((p) => p.id === id ? { ...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1) } : p));
@@ -1253,15 +1276,38 @@ export default function App() {
     setGroups((gs) => gs.map((g) => g.id === id ? { ...g, joined: !g.joined, p: g.p + (g.joined ? -1 : 1) } : g));
   };
 
+  const startRun = (target?: LatLng) => {
+    setRunTarget(target ?? null);
+    setScreen('run');
+  };
+
+  const shareRun = (km: number, pace: string) => {
+    const post: FeedPost = {
+      id: Date.now(),
+      user: 'Alex K.',
+      handle: '@alex.k',
+      time: 'Just now',
+      txt: `Finished a ${km.toFixed(2)} km run at ${pace}/km — feeling great! 🔥`,
+      km: Math.round(km * 10) / 10,
+      pace,
+      elev: Math.round(km * 8),
+      likes: 0,
+      liked: false,
+      comments: 0,
+    };
+    setFeed((f) => [post, ...f]);
+    setScreen('home');
+  };
+
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: T.bg }} edges={['top', 'bottom']}>
         <StatusBar style="light" />
         <AppHeader />
         <View style={{ flex: 1 }}>
-          {screen === 'home' && <HomeScreen feed={feed} onToggleLike={toggleLike} onStartRun={() => setScreen('run')} />}
-          {screen === 'discover' && <DiscoverScreen onStartRun={() => setScreen('run')} />}
-          {screen === 'run' && <RunScreen />}
+          {screen === 'home' && <HomeScreen feed={feed} onToggleLike={toggleLike} onStartRun={() => startRun()} />}
+          {screen === 'discover' && <DiscoverScreen onStartRun={startRun} />}
+          {screen === 'run' && <RunScreen target={runTarget} onShareRun={shareRun} />}
           {screen === 'groups' && <GroupsScreen groups={groups} onToggleGroup={toggleGroup} />}
           {screen === 'profile' && <ProfileScreen />}
         </View>
