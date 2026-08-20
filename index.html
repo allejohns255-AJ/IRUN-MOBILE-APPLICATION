@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>iRUN — Run Together</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 ::-webkit-scrollbar{width:0}
@@ -38,6 +42,63 @@ const fl=document.createElement('link');fl.rel='stylesheet';fl.href='https://fon
 let state={screen:'home',running:false,paused:false,secs:0,dist:0,runMode:'map',groups:[{id:1,name:'Saturday Sunrise Run',route:'Coastal Loop 10K',time:'Sat 6:00 AM',dist:10,p:12,max:20,joined:false,org:'Amara O.'},{id:2,name:'Evening Easy 5K',route:'City Center',time:'Thu 6:30 PM',dist:5,p:8,max:15,joined:true,org:'Kofi M.'},{id:3,name:'Weekend Warriors',route:'Forest Trail',time:'Sun 7:00 AM',dist:12,p:6,max:10,joined:false,org:'Zara I.'}],feed:[{id:1,user:'Amara Osei',handle:'@amara',time:'2h ago',txt:'Morning 10K done! 🔥 Smashed my personal best on the coastal route.',km:10.2,pace:'5:12',elev:85,likes:24,liked:false,comments:5},{id:2,user:'Kofi Mensah',handle:'@kofi.m',time:'4h ago',txt:"Saturday group run was AMAZING — 12 runners, perfect weather ☀️",km:15.0,pace:'5:45',elev:120,likes:38,liked:true,comments:9},{id:3,user:'Zara Ibrahim',handle:'@zara_runs',time:'6h ago',txt:'Trail run through the forest. Elevation was brutal but views? Incredible 🌿',km:8.5,pace:'6:15',elev:310,likes:56,liked:false,comments:14}],discTab:'nearby',aiRoute:null,aiLoading:false,runDone:false,radarAngle:0};
 
 let intervals={timer:null,dist:null,radar:null};
+let liveMap=null;
+let liveRoute=null;
+
+function decodePolyline6(str){
+  let index=0,lat=0,lng=0,coords=[];
+  while(index<str.length){
+    let result=0,shift=0,b;
+    do{b=str.charCodeAt(index++)-63;result+=(b&0x1f)<<shift;shift+=5;}while(b>=32);
+    lat+=(result&1)?~(result>>1):(result>>1);
+    result=0;shift=0;
+    do{b=str.charCodeAt(index++)-63;result+=(b&0x1f)<<shift;shift+=5;}while(b>=32);
+    lng+=(result&1)?~(result>>1):(result>>1);
+    coords.push([lat*1e-6,lng*1e-6]);
+  }
+  return coords;
+}
+
+L.Routing.valhalla=function(options){return new L.Routing.Valhalla(options);};
+L.Routing.Valhalla=L.Class.extend({
+  options:{serviceUrl:'http://localhost:8002',profile:'pedestrian',timeout:30000},
+  initialize:function(options){L.setOptions(this,options);},
+  route:function(waypoints,callback,context,options){
+    const body={locations:waypoints.map(w=>({lat:w.latLng.lat,lon:w.latLng.lng,type:'break'})),costing:this.options.profile,units:'kilometers'};
+    fetch(this.options.serviceUrl.replace(/\/$/,'')+'/route',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      .then(r=>r.json())
+      .then(data=>{
+        if(!data.trip){callback.call(context,new Error('Valhalla: no route'));return;}
+        const trip=data.trip,legs=trip.legs;
+        const coordinates=decodePolyline6(legs[0].shape).map(p=>L.latLng(p[0],p[1]));
+        const instructions=[];
+        legs.forEach(leg=>{
+          leg.maneuvers.forEach(m=>{
+            instructions.push({type:m.type,text:m.instruction,road:(m.street_names||[]).join(', '),distance:(m.length||0)*1000,time:m.time||0,direction:'',exit:'',icon:m.icon||'',index:instructions.length});
+          });
+        });
+        callback.call(context,null,[{name:'Valhalla',coordinates,instructions,summary:{totalDistance:trip.summary.length*1000,totalTime:trip.summary.time}}],null,0,waypoints.length);
+      })
+      .catch(e=>callback.call(context,e));
+  }
+});
+
+function addLiveRoute(){
+  if(!liveMap)return;
+  liveRoute=L.Routing.control({
+    router:L.Routing.valhalla({
+      serviceUrl:state.valhallaUrl||'http://localhost:8002',
+      profile:'pedestrian'
+    }),
+    waypoints:[L.latLng(-6.7924,39.2083),L.latLng(-6.7547,39.2602)],
+    lineOptions:{styles:[{color:T.lime,weight:5,opacity:.95}],addWaypoints:false},
+    createMarker:()=>null
+  }).addTo(liveMap);
+}
+function refreshLiveRoute(){
+  if(liveRoute){liveMap.removeControl(liveRoute);liveRoute=null;}
+  addLiveRoute();
+}
 const ph=document.getElementById('ph');
 
 function h(tag,props,...kids){
@@ -376,7 +437,7 @@ function discoverScreen(){
     h('div',{style:{fontFamily:"'Barlow Condensed',sans-serif",fontSize:28,fontWeight:900,color:T.txt}},'DISCOVER')));
 
   // Tabs
-  const tabs=[{id:'nearby',l:'📍 Nearby'},{id:'routes',l:'🗺 Routes'},{id:'ai',l:'🤖 AI Route'}];
+  const tabs=[{id:'nearby',l:'📍 Nearby'},{id:'routes',l:'🗺 Routes'},{id:'live',l:'🛰 Live Map'},{id:'ai',l:'🤖 AI Route'}];
   const tabRow=h('div',{style:{padding:'0 20px 12px',display:'flex',gap:6,flexShrink:0}});
   tabs.forEach(tab=>{
     const b=h('button',{className:'btn',style:{flex:1,padding:'7px 4px',borderRadius:10,background:state.discTab===tab.id?T.limeDim:'transparent',border:`1px solid ${state.discTab===tab.id?T.limeB:T.brd}`,color:state.discTab===tab.id?T.lime:T.mut,fontSize:12,fontWeight:600}},tab.l);
@@ -449,6 +510,25 @@ function discoverScreen(){
       card.appendChild(rr);
       content.appendChild(card);
     });
+  }
+
+  if(state.discTab==='live'){
+    content.appendChild(h('div',{style:{marginBottom:10,color:T.mut,fontSize:12,lineHeight:1.5}},'Real-time routing via Valhalla — route drawn between Dar es Salaam and Msasani beach. Requires the Valhalla engine (docker-compose in /backend) or use the public demo.'));
+    const endSel=h('select',{className:'btn',style:{width:'100%',padding:'8px 10px',borderRadius:10,background:T.sf,border:`1px solid ${T.brd}`,color:T.txt,fontSize:12,marginBottom:8},onchange:()=>{state.valhallaUrl=endSel.value;refreshLiveRoute();}},
+      h('option',{value:'http://localhost:8002'},'Valhalla — Local (localhost:8002)'),
+      h('option',{value:'https://valhalla1.openstreetmap.de'},'Valhalla — Public demo'));
+    content.appendChild(endSel);
+    const wrap=h('div',{style:{borderRadius:16,overflow:'hidden',border:`1px solid ${T.brd}`,position:'relative'}});
+    const mapEl=h('div',{id:'live-map',style:{height:360,width:'100%',background:'#0A1025'}});
+    wrap.appendChild(mapEl);
+    content.appendChild(wrap);
+    setTimeout(()=>{
+      if(liveMap){liveMap.remove();liveMap=null;}
+      liveMap=L.map(mapEl,{zoomControl:false}).setView([-6.7924,39.2083],13);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/">CARTO</a>'}).addTo(liveMap);
+      L.control.zoom({position:'bottomright'}).addTo(liveMap);
+      addLiveRoute();
+    },60);
   }
 
   if(state.discTab==='routes'){

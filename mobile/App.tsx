@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -10,6 +11,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import MapView, { Marker, Polyline } from 'react-native-maps';
+import { valhallaRoute, valhallaTrace, LatLng } from './src/valhalla';
 import Svg, {
   Circle,
   Defs,
@@ -20,6 +23,7 @@ import Svg, {
   Rect,
   Stop,
 } from 'react-native-svg';
+import { latLngToCell, cellToLatLng, cellToBoundary, gridDisk } from 'h3-js';
 
 const T = {
   bg: '#07080F',
@@ -106,6 +110,20 @@ function calcPace(secs: number, dist: number): string {
     return `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, '0')}`;
   }
   return '--:--';
+}
+
+function haversine(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.latitude)) * Math.cos(toRad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+function paceFromSpeed(speed: number): string {
+  const p = 16.6667 / speed;
+  return `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, '0')}`;
 }
 
 function Pill({ text, color }: { text: string; color: string }) {
@@ -286,6 +304,54 @@ function HomeScreen({ feed, onToggleLike, onStartRun }: { feed: FeedPost[]; onTo
 
 const MAP_PTS: [number, number][] = [[0.08, 0.82], [0.18, 0.62], [0.32, 0.52], [0.48, 0.4], [0.6, 0.3], [0.7, 0.42], [0.8, 0.5], [0.85, 0.33], [0.92, 0.18]];
 
+const DEST: LatLng = [-6.7547, 39.2602];
+const USER_LOC: LatLng = [-6.7924, 39.2083];
+
+function RealMap({ current, snapped, route }: { current: LatLng | null; snapped: LatLng[]; route: LatLng[] }) {
+  const mapRef = useRef<MapView>(null);
+  useEffect(() => {
+    if (current) {
+      mapRef.current?.animateToRegion(
+        { latitude: current[0], longitude: current[1], latitudeDelta: 0.012, longitudeDelta: 0.012 },
+        800
+      );
+    }
+  }, [current]);
+  return (
+    <MapView
+      ref={mapRef}
+      style={{ flex: 1 }}
+      initialRegion={{ latitude: -6.7924, longitude: 39.2083, latitudeDelta: 0.05, longitudeDelta: 0.05 }}
+      mapType="standard"
+      toolbarEnabled={false}
+    >
+      {route.length > 1 && (
+        <Polyline
+          coordinates={route.map(([latitude, longitude]) => ({ latitude, longitude }))}
+          strokeColor={T.lime}
+          strokeWidth={4}
+          lineCap="round"
+        />
+      )}
+      {snapped.length > 1 && (
+        <Polyline
+          coordinates={snapped.map(([latitude, longitude]) => ({ latitude, longitude }))}
+          strokeColor={T.blue}
+          strokeWidth={3}
+        />
+      )}
+      {current && (
+        <Marker coordinate={{ latitude: current[0], longitude: current[1] }}>
+          <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: T.lime, borderWidth: 2, borderColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 12 }}>🏃</Text>
+          </View>
+        </Marker>
+      )}
+      <Marker coordinate={{ latitude: DEST[0], longitude: DEST[1] }} pinColor={T.red} />
+    </MapView>
+  );
+}
+
 function RunMap({ running }: { running: boolean }) {
   const [t, setT] = useState(0);
   useEffect(() => {
@@ -380,17 +446,106 @@ function RunScreen() {
   const [paused, setPaused] = useState(false);
   const [secs, setSecs] = useState(0);
   const [dist, setDist] = useState(0);
-  const [runMode, setRunMode] = useState<'map' | 'nav3d'>('map');
+  const [runMode, setRunMode] = useState<'map' | 'live' | 'nav3d'>('map');
   const [runDone, setRunDone] = useState(false);
+  const [gps, setGps] = useState<'off' | 'searching' | 'on' | 'denied'>('off');
+  const [livePace, setLivePace] = useState<string | null>(null);
+  const [current, setCurrent] = useState<LatLng | null>(null);
+  const [snapped, setSnapped] = useState<LatLng[]>([]);
+  const [route, setRoute] = useState<LatLng[]>([]);
+  const subRef = useRef<Location.LocationSubscription | null>(null);
+  const lastRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const trackRef = useRef<LatLng[]>([]);
 
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => {
       setSecs((s) => s + 1);
-      setDist((d) => d + 0.00105 + Math.random() * 0.0005);
+      if (gps !== 'on') setDist((d) => d + 0.00105 + Math.random() * 0.0005);
     }, 1000);
     return () => clearInterval(id);
-  }, [running]);
+  }, [running, gps]);
+
+  useEffect(() => {
+    return () => {
+      subRef.current?.remove();
+      subRef.current = null;
+    };
+  }, []);
+
+  const startGps = async () => {
+    setGps('searching');
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setGps('denied');
+        return;
+      }
+      const sub = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.High, distanceInterval: 1 },
+        (loc) => {
+          const c = loc.coords;
+          if (c.accuracy != null && c.accuracy > 50) return;
+          if (c.speed != null && c.speed > 0.4) setLivePace(paceFromSpeed(c.speed));
+          const last = lastRef.current;
+          if (last) {
+            const d = haversine(last, { latitude: c.latitude, longitude: c.longitude });
+            if (d > 0.5) setDist((x) => x + d / 1000);
+          }
+          lastRef.current = { latitude: c.latitude, longitude: c.longitude };
+          const pt: LatLng = [c.latitude, c.longitude];
+          setCurrent(pt);
+          const track = trackRef.current;
+          track.push(pt);
+          const n = track.length;
+          if (n % 5 === 0) {
+            valhallaTrace(track.slice(-60)).then(setSnapped).catch(() => { });
+          }
+          if (n % 12 === 0) {
+            valhallaRoute(track[track.length - 1], DEST).then(setRoute).catch(() => { });
+          }
+        },
+        () => setGps('denied')
+      );
+      subRef.current = sub;
+      setGps('on');
+    } catch {
+      setGps('denied');
+    }
+  };
+
+  const stopGps = () => {
+    subRef.current?.remove();
+    subRef.current = null;
+    lastRef.current = null;
+    trackRef.current = [];
+    setGps('off');
+    setLivePace(null);
+    setCurrent(null);
+    setSnapped([]);
+    setRoute([]);
+  };
+
+  const startRun = () => {
+    setRunning(true);
+    setPaused(false);
+    startGps();
+  };
+
+  const pauseRun = () => {
+    setRunning(false);
+    setPaused(true);
+    subRef.current?.remove();
+    subRef.current = null;
+    setGps('off');
+    setLivePace(null);
+  };
+
+  const stopRun = () => {
+    setRunning(false);
+    setRunDone(true);
+    stopGps();
+  };
 
   const reset = () => {
     setRunning(false);
@@ -398,6 +553,7 @@ function RunScreen() {
     setSecs(0);
     setDist(0);
     setRunDone(false);
+    stopGps();
   };
 
   if (runDone) {
@@ -439,32 +595,48 @@ function RunScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: 20, paddingVertical: 8, flexDirection: 'row', gap: 8 }}>
-        {(['map', 'nav3d'] as const).map((m) => (
+      <View style={{ paddingHorizontal: 20, paddingVertical: 8, flexDirection: 'row', gap: 6 }}>
+        {([
+          { id: 'map' as const, l: '🗺 MAP' },
+          { id: 'live' as const, l: '🛰 LIVE MAP' },
+          { id: 'nav3d' as const, l: '🏔 3D NAV' },
+        ]).map((m) => (
           <Pressable
-            key={m}
-            onPress={() => setRunMode(m)}
+            key={m.id}
+            onPress={() => setRunMode(m.id)}
             style={({ pressed }) => [{
               flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center',
-              backgroundColor: runMode === m ? T.limeDim : 'transparent',
-              borderWidth: 1, borderColor: runMode === m ? T.limeB : T.brd,
+              backgroundColor: runMode === m.id ? T.limeDim : 'transparent',
+              borderWidth: 1, borderColor: runMode === m.id ? T.limeB : T.brd,
             }, pressed && { transform: [{ scale: 0.96 }] }]}
           >
-            <Text style={{ color: runMode === m ? T.lime : T.mut, fontWeight: '600', fontSize: 13 }}>
-              {m === 'map' ? '🗺  MAP VIEW' : '🏔  3D NAV'}
+            <Text style={{ color: runMode === m.id ? T.lime : T.mut, fontWeight: '600', fontSize: 11.5 }}>
+              {m.l}
             </Text>
           </Pressable>
         ))}
       </View>
 
       <View style={{ marginHorizontal: 20, borderRadius: 22, overflow: 'hidden', height: 218, position: 'relative' }}>
-        {runMode === 'map' ? <RunMap running={running} /> : <Nav3D running={running} />}
+        {runMode === 'live' ? (
+          <RealMap current={current} snapped={snapped} route={route} />
+        ) : runMode === 'map' ? (
+          <RunMap running={running} />
+        ) : (
+          <Nav3D running={running} />
+        )}
         {running && (
           <View style={{ position: 'absolute', top: 10, right: 10, backgroundColor: 'rgba(7,8,15,.8)', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: `${T.red}40` }}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: T.red }} />
             <Text style={{ color: T.txt, fontSize: 11, fontWeight: '700' }}>LIVE</Text>
           </View>
         )}
+        <View style={{ position: 'absolute', bottom: 10, left: 10, backgroundColor: 'rgba(7,8,15,.8)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: gps === 'on' ? `${T.lime}40` : T.brd }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: gps === 'on' ? T.lime : gps === 'searching' ? T.ora : T.mut }} />
+          <Text style={{ color: gps === 'on' ? T.lime : T.mut, fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>
+            {gps === 'on' ? 'GPS LIVE' : gps === 'searching' ? 'GPS ACQUIRING…' : gps === 'denied' ? 'GPS DENIED' : 'SIM MODE'}
+          </Text>
+        </View>
       </View>
 
       <View style={{ paddingHorizontal: 20, paddingTop: 14, flex: 1 }}>
@@ -476,13 +648,13 @@ function RunScreen() {
         </View>
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 18 }}>
           <StatBox val={dist.toFixed(2)} unit="km" label="DISTANCE" />
-          <StatBox val={calcPace(secs, dist)} unit="/km" label="PACE" color={T.blue} />
+          <StatBox val={livePace ?? calcPace(secs, dist)} unit="/km" label="PACE" color={T.blue} />
           <StatBox val={String(Math.round(dist * 65))} label="KCAL" color={T.ora} />
         </View>
         <View style={{ flexDirection: 'row', gap: 14, justifyContent: 'center', alignItems: 'center' }}>
           {!running && !paused ? (
             <Pressable
-              onPress={() => { setRunning(true); setPaused(false); }}
+              onPress={startRun}
               style={({ pressed }) => [{
                 width: 78, height: 78, borderRadius: 39, backgroundColor: '#9BD80A', alignItems: 'center', justifyContent: 'center',
                 shadowColor: T.lime, shadowOpacity: 0.5, shadowRadius: 18, elevation: 10,
@@ -493,7 +665,7 @@ function RunScreen() {
           ) : running ? (
             <>
               <Pressable
-                onPress={() => { setRunning(false); setPaused(true); }}
+                onPress={pauseRun}
                 style={({ pressed }) => [{
                   width: 58, height: 58, borderRadius: 29, backgroundColor: T.sf, borderWidth: 1, borderColor: T.brd, alignItems: 'center', justifyContent: 'center',
                 }, pressed && { transform: [{ scale: 0.94 }] }]}
@@ -505,7 +677,7 @@ function RunScreen() {
                 <Text style={{ fontSize: 26 }}>🏃</Text>
               </View>
               <Pressable
-                onPress={() => { setRunning(false); setRunDone(true); }}
+                onPress={stopRun}
                 style={({ pressed }) => [{
                   width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(255,71,71,.1)', borderWidth: 1, borderColor: `${T.red}40`, alignItems: 'center', justifyContent: 'center',
                 }, pressed && { transform: [{ scale: 0.94 }] }]}
@@ -516,7 +688,7 @@ function RunScreen() {
           ) : (
             <>
               <Pressable
-                onPress={() => { setRunning(true); setPaused(false); }}
+                onPress={startRun}
                 style={({ pressed }) => [{
                   width: 78, height: 78, borderRadius: 39, backgroundColor: '#9BD80A', alignItems: 'center', justifyContent: 'center',
                   shadowColor: T.lime, shadowOpacity: 0.5, shadowRadius: 18, elevation: 10,
@@ -525,7 +697,7 @@ function RunScreen() {
                 <Text style={{ fontSize: 22, color: '#000' }}>▶</Text>
               </Pressable>
               <Pressable
-                onPress={() => { setRunning(false); setRunDone(true); }}
+                onPress={stopRun}
                 style={({ pressed }) => [{
                   width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(255,71,71,.1)', borderWidth: 1, borderColor: `${T.red}40`, alignItems: 'center', justifyContent: 'center',
                 }, pressed && { transform: [{ scale: 0.94 }] }]}
@@ -588,6 +760,96 @@ function Radar() {
   );
 }
 
+function HexMap() {
+  const data = useMemo(() => {
+    const res = 9;
+    const userHex = latLngToCell(USER_LOC[0], USER_LOC[1], res);
+    const ring = gridDisk(userHex, 2);
+    const center = cellToLatLng(userHex);
+    const bnd = cellToBoundary(userHex);
+    const edgeDeg = haversine({ latitude: bnd[0][0], longitude: bnd[0][1] }, { latitude: bnd[1][0], longitude: bnd[1][1] }) / 111320;
+    const scale = 15 / edgeDeg;
+    const proj = (lat: number, lng: number) => ({
+      x: (lng - center[1]) * Math.cos((center[0] * Math.PI) / 180) * scale,
+      y: (center[0] - lat) * scale,
+    });
+    const runners = [
+      { name: 'Amara O.', lat: USER_LOC[0] + 0.004, lng: USER_LOC[1] + 0.003, active: true },
+      { name: 'Kofi M.', lat: USER_LOC[0] - 0.003, lng: USER_LOC[1] + 0.005, active: true },
+      { name: 'Zara I.', lat: USER_LOC[0] + 0.005, lng: USER_LOC[1] - 0.004, active: false },
+      { name: 'David N.', lat: USER_LOC[0] - 0.006, lng: USER_LOC[1] - 0.005, active: true },
+      { name: 'Lena K.', lat: USER_LOC[0] + 0.001, lng: USER_LOC[1] + 0.006, active: true },
+      { name: 'Ben T.', lat: USER_LOC[0] - 0.002, lng: USER_LOC[1] - 0.006, active: false },
+      { name: 'Sara M.', lat: USER_LOC[0] + 0.006, lng: USER_LOC[1] + 0.002, active: true },
+      { name: 'Tom O.', lat: USER_LOC[0] - 0.005, lng: USER_LOC[1] + 0.001, active: true },
+    ];
+    const counts: Record<string, number> = {};
+    runners.forEach((r) => {
+      const h = latLngToCell(r.lat, r.lng, res);
+      counts[h] = (counts[h] ?? 0) + 1;
+    });
+    const hexes = ring.map((h) => {
+      const c = cellToLatLng(h);
+      const p = proj(c[0], c[1]);
+      const poly = cellToBoundary(h)
+        .map(([la, ln]) => {
+          const q = proj(la, ln);
+          return `${q.x.toFixed(1)},${q.y.toFixed(1)}`;
+        })
+        .join(' ');
+      return { h, x: p.x, y: p.y, poly, count: counts[h] ?? 0, isUser: h === userHex };
+    });
+    const xs = hexes.map((hx) => hx.x);
+    const ys = hexes.map((hx) => hx.y);
+    const minX = Math.min(...xs) - 22;
+    const minY = Math.min(...ys) - 22;
+    const W = Math.max(...xs) - minX + 22;
+    const H = Math.max(...ys) - minY + 22;
+    const dots = runners.map((r) => {
+      const h = latLngToCell(r.lat, r.lng, res);
+      const c = cellToLatLng(h);
+      return { ...proj(c[0], c[1]), active: r.active, name: r.name };
+    });
+    return { hexes, dots, minX, minY, W, H };
+  }, []);
+
+  return (
+    <View style={{ backgroundColor: T.sf, borderRadius: 16, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: T.brd }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 16, fontWeight: '800', color: T.txt }}>HEX NEIGHBORHOOD</Text>
+        <Text style={{ color: T.mut, fontSize: 11 }}>H3 res 9 · 0.17km hexes</Text>
+      </View>
+      <Svg width="100%" height={data.H} viewBox={`${data.minX} ${data.minY} ${data.W} ${data.H}`}>
+        {data.hexes.map((hx) => (
+          <Polygon
+            key={hx.h}
+            points={hx.poly}
+            fill={hx.isUser ? `${T.blue}30` : hx.count > 0 ? `${T.lime}${15 + hx.count * 10}` : 'rgba(255,255,255,.03)'}
+            stroke={hx.isUser ? T.blue : hx.count > 0 ? T.lime : T.brd}
+            strokeWidth={1}
+          />
+        ))}
+        {data.dots.map((d, i) => (
+          <Circle key={i} cx={d.x} cy={d.y} r={2.5} fill={d.active ? T.lime : T.mut} />
+        ))}
+      </Svg>
+      <View style={{ flexDirection: 'row', gap: 14, marginTop: 10, flexWrap: 'wrap' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: `${T.blue}30`, borderWidth: 1, borderColor: T.blue }} />
+          <Text style={{ color: T.mut, fontSize: 11 }}>You</Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: `${T.lime}30`, borderWidth: 1, borderColor: T.lime }} />
+          <Text style={{ color: T.mut, fontSize: 11 }}>Runners in hex</Text>
+        </View>
+        <Text style={{ color: T.mut, fontSize: 11 }}>
+          {data.dots.filter((d) => d.active).length} active nearby
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
   const [discTab, setDiscTab] = useState<'nearby' | 'routes' | 'ai'>('nearby');
   const [aiRoute, setAiRoute] = useState<AiRoute | null>(null);
@@ -610,10 +872,16 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
     if (aiLoading) return;
     setAiLoading(true);
     setAiRoute(null);
+    const apiKey = process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY;
     try {
+      if (!apiKey) throw new Error('NO_KEY');
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
         body: JSON.stringify({
           model: 'claude-sonnet-4-20250514',
           max_tokens: 1000,
@@ -623,11 +891,14 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
           }],
         }),
       });
+      if (!res.ok) throw new Error(`API ${res.status}`);
       const data = await res.json();
       const txt = data.content?.find((b: { type: string }) => b.type === 'text')?.text || '{}';
       setAiRoute(JSON.parse(txt.replace(/```json|```/g, '').trim()));
     } catch (e) {
-      setAiRoute({ error: 'Could not generate route. Check connection.' });
+      setAiRoute({ error: e instanceof Error && e.message === 'NO_KEY'
+        ? 'Set EXPO_PUBLIC_ANTHROPIC_API_KEY in mobile/.env to enable AI routes.'
+        : 'Could not generate route. Check connection & API key.' });
     }
     setAiLoading(false);
   };
@@ -661,6 +932,7 @@ function DiscoverScreen({ onStartRun }: { onStartRun: () => void }) {
         {discTab === 'nearby' && (
           <>
             <Radar />
+            <HexMap />
             {nearbyRunners.map((r, i) => (
               <View key={r.name} style={{ backgroundColor: T.sf, borderRadius: 16, padding: 13, marginBottom: 10, borderWidth: 1, borderColor: T.brd, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ position: 'relative' }}>

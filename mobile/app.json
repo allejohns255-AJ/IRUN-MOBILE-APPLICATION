@@ -7,6 +7,14 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#07080F",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow iRUN to use your location to track your runs."
+        }
+      ]
+    ],
     "ios": {
       "supportsTablet": true
     },

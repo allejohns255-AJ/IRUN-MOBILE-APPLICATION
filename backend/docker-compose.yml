@@ -1,0 +1,12 @@
+services:
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:latest
+    container_name: irun-valhalla
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./custom_files:/custom_files
+    environment:
+      - server_threads=4
+      - build_elevation=False
+    restart: unless-stopped
