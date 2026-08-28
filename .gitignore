@@ -2,3 +2,8 @@
 backend/custom_files/valhalla_tiles.tar
 backend/custom_files/tanzania-latest.osm.pbf
 backend/custom_files/timezones.sqlite
+
+# iRUN API
+backend/api/node_modules/
+backend/api/irun.db*
+backend/api/.env

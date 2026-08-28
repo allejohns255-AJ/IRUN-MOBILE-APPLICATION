@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   Pressable,
@@ -13,6 +14,24 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { valhallaRoute, valhallaTrace, LatLng } from './src/valhalla';
+import {
+  API_URL,
+  apiGet,
+  apiPost,
+  apiHealth,
+  registerMe,
+  connectSocket,
+  disconnectSocket,
+  emitRunnerUpdate,
+  emitRunnerLeave,
+  FeedPost,
+  Group,
+  RouteInfo,
+  NearbyRunner,
+  LiveRunner,
+  Profile,
+  ProfileData,
+} from './src/api';
 import Svg, {
   Circle,
   Defs,
@@ -43,31 +62,7 @@ const T = {
 
 type Screen = 'home' | 'discover' | 'run' | 'groups' | 'profile';
 
-interface FeedPost {
-  id: number;
-  user: string;
-  handle: string;
-  time: string;
-  txt: string;
-  km: number;
-  pace: string;
-  elev: number;
-  likes: number;
-  liked: boolean;
-  comments: number;
-}
-
-interface Group {
-  id: number;
-  name: string;
-  route: string;
-  time: string;
-  dist: number;
-  p: number;
-  max: number;
-  joined: boolean;
-  org: string;
-}
+type ConnState = 'connecting' | 'online' | 'offline';
 
 interface AiRoute {
   routeName?: string;
@@ -82,18 +77,6 @@ interface AiRoute {
   highlights?: string[];
   error?: string;
 }
-
-const INITIAL_GROUPS: Group[] = [
-  { id: 1, name: 'Saturday Sunrise Run', route: 'Coastal Loop 10K', time: 'Sat 6:00 AM', dist: 10, p: 12, max: 20, joined: false, org: 'Amara O.' },
-  { id: 2, name: 'Evening Easy 5K', route: 'City Center', time: 'Thu 6:30 PM', dist: 5, p: 8, max: 15, joined: true, org: 'Kofi M.' },
-  { id: 3, name: 'Weekend Warriors', route: 'Forest Trail', time: 'Sun 7:00 AM', dist: 12, p: 6, max: 10, joined: false, org: 'Zara I.' },
-];
-
-const INITIAL_FEED: FeedPost[] = [
-  { id: 1, user: 'Amara Osei', handle: '@amara', time: '2h ago', txt: 'Morning 10K done! 🔥 Smashed my personal best on the coastal route.', km: 10.2, pace: '5:12', elev: 85, likes: 24, liked: false, comments: 5 },
-  { id: 2, user: 'Kofi Mensah', handle: '@kofi.m', time: '4h ago', txt: 'Saturday group run was AMAZING — 12 runners, perfect weather ☀️', km: 15.0, pace: '5:45', elev: 120, likes: 38, liked: true, comments: 9 },
-  { id: 3, user: 'Zara Ibrahim', handle: '@zara_runs', time: '6h ago', txt: 'Trail run through the forest. Elevation was brutal but views? Incredible 🌿', km: 8.5, pace: '6:15', elev: 310, likes: 56, liked: false, comments: 14 },
-];
 
 function fmtTime(s: number): string {
   const h = Math.floor(s / 3600);
@@ -206,7 +189,7 @@ function BottomNav({ screen, onNav }: { screen: Screen; onNav: (s: Screen) => vo
   );
 }
 
-function HomeScreen({ feed, onToggleLike, onStartRun }: { feed: FeedPost[]; onToggleLike: (id: number) => void; onStartRun: () => void }) {
+function HomeScreen({ feed, profile, onToggleLike, onStartRun }: { feed: FeedPost[]; profile: Profile; onToggleLike: (id: number) => void; onStartRun: () => void }) {
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 }}>
       <View style={{ paddingHorizontal: 20, paddingBottom: 16 }}>
@@ -214,7 +197,7 @@ function HomeScreen({ feed, onToggleLike, onStartRun }: { feed: FeedPost[]; onTo
           <View>
             <Text style={{ color: T.mut, fontSize: 13, marginBottom: 2 }}>Good morning,</Text>
             <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 32, fontWeight: '900', color: T.txt, lineHeight: 36 }}>
-              Alex <Text style={{ color: T.lime }}>🏃</Text>
+              {profile.name.split(' ')[0]} <Text style={{ color: T.lime }}>🏃</Text>
             </Text>
           </View>
           <View>
@@ -225,16 +208,16 @@ function HomeScreen({ feed, onToggleLike, onStartRun }: { feed: FeedPost[]; onTo
         <View style={{ backgroundColor: T.limeDim, borderWidth: 1, borderColor: T.limeB, borderRadius: 14, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Text style={{ fontSize: 22 }}>🔥</Text>
           <View>
-            <Text style={{ color: T.lime, fontWeight: '700', fontSize: 14 }}>7-Day Streak!</Text>
+            <Text style={{ color: T.lime, fontWeight: '700', fontSize: 14 }}>{profile.streak}-Day Streak!</Text>
             <Text style={{ color: T.mut, fontSize: 12 }}>Run today to keep the streak alive</Text>
           </View>
         </View>
       </View>
 
       <View style={{ paddingHorizontal: 20, flexDirection: 'row', gap: 8, marginBottom: 18 }}>
-        <StatBox val="234" unit="km" label="TOTAL DIST" />
-        <StatBox val="47" label="RUNS" color={T.blue} />
-        <StatBox val="7" unit="d" label="STREAK" color={T.ora} />
+        <StatBox val={String(Math.round(profile.total_km))} unit="km" label="TOTAL DIST" />
+        <StatBox val={String(profile.runs)} label="RUNS" color={T.blue} />
+        <StatBox val={String(profile.streak)} unit="d" label="STREAK" color={T.ora} />
       </View>
 
       <View style={{ paddingHorizontal: 20, marginBottom: 20 }}>
@@ -441,7 +424,7 @@ function Nav3D({ running }: { running: boolean }) {
   );
 }
 
-function RunScreen({ target, onShareRun }: { target: LatLng | null; onShareRun: (km: number, pace: string) => void }) {
+function RunScreen({ target, profileName, onShareRun }: { target: LatLng | null; profileName: string; onShareRun: (km: number, pace: string) => void }) {
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const [secs, setSecs] = useState(0);
@@ -457,6 +440,15 @@ function RunScreen({ target, onShareRun }: { target: LatLng | null; onShareRun: 
   const subRef = useRef<Location.LocationSubscription | null>(null);
   const lastRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const trackRef = useRef<LatLng[]>([]);
+  const lastEmitRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      emitRunnerLeave();
+      subRef.current?.remove();
+      subRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!running) return;
@@ -496,6 +488,11 @@ function RunScreen({ target, onShareRun }: { target: LatLng | null; onShareRun: 
           lastRef.current = { latitude: c.latitude, longitude: c.longitude };
           const pt: LatLng = [c.latitude, c.longitude];
           setCurrent(pt);
+          const now = Date.now();
+          if (now - lastEmitRef.current > 5000) {
+            lastEmitRef.current = now;
+            emitRunnerUpdate(c.latitude, c.longitude, profileName);
+          }
           const track = trackRef.current;
           track.push(pt);
           const n = track.length;
@@ -546,6 +543,7 @@ function RunScreen({ target, onShareRun }: { target: LatLng | null; onShareRun: 
     setRunning(false);
     setRunDone(true);
     stopGps();
+    emitRunnerLeave();
   };
 
   const reset = () => {
@@ -716,7 +714,7 @@ function RunScreen({ target, onShareRun }: { target: LatLng | null; onShareRun: 
   );
 }
 
-function Radar() {
+function Radar({ runners, center }: { runners: LiveRunner[]; center: LatLng }) {
   const sweep = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(Animated.timing(sweep, { toValue: 360, duration: 9000, useNativeDriver: true, easing: Easing.linear }));
@@ -724,12 +722,14 @@ function Radar() {
     return () => loop.stop();
   }, [sweep]);
 
-  const runners = [
-    { a: 45, r: 32, active: true },
-    { a: 120, r: 52, active: true },
-    { a: 200, r: 73, active: false },
-    { a: 290, r: 84, active: true },
-  ];
+  const dots = runners
+    .map((r) => {
+      const d = haversine({ latitude: center[0], longitude: center[1] }, { latitude: r.lat, longitude: r.lng });
+      const rad = Math.min(84, (d / 3000) * 84);
+      const ang = Math.atan2(r.lat - center[0], r.lng - center[1]);
+      return { x: 95 + rad * Math.cos(ang), y: 95 + rad * Math.sin(ang), active: r.active };
+    })
+    .slice(0, 8);
 
   return (
     <View style={{ width: 190, height: 190, alignSelf: 'center', marginBottom: 20, borderRadius: 95, backgroundColor: 'rgba(180,255,0,.025)', borderWidth: 1, borderColor: T.limeB, overflow: 'hidden' }}>
@@ -739,11 +739,11 @@ function Radar() {
         ))}
         <Line x1={0} y1={95} x2={190} y2={95} stroke={T.lime} strokeOpacity={0.08} strokeWidth={0.8} />
         <Line x1={95} y1={0} x2={95} y2={190} stroke={T.lime} strokeOpacity={0.08} strokeWidth={0.8} />
-        {runners.map((r, i) => (
+        {dots.map((r, i) => (
           <Circle
             key={i}
-            cx={95 + r.r * Math.cos((r.a * Math.PI) / 180)}
-            cy={95 + r.r * Math.sin((r.a * Math.PI) / 180)}
+            cx={r.x}
+            cy={r.y}
             r={5}
             fill={r.active ? T.lime : T.mut}
           />
@@ -764,7 +764,7 @@ function Radar() {
   );
 }
 
-function HexMap({ center }: { center: LatLng }) {
+function HexMap({ center, runners }: { center: LatLng; runners: LiveRunner[] }) {
   const data = useMemo(() => {
     const res = 9;
     const userHex = latLngToCell(center[0], center[1], res);
@@ -777,16 +777,6 @@ function HexMap({ center }: { center: LatLng }) {
       x: (lng - hexCenter[1]) * Math.cos((hexCenter[0] * Math.PI) / 180) * scale,
       y: (hexCenter[0] - lat) * scale,
     });
-    const runners = [
-      { name: 'Amara O.', lat: center[0] + 0.004, lng: center[1] + 0.003, active: true },
-      { name: 'Kofi M.', lat: center[0] - 0.003, lng: center[1] + 0.005, active: true },
-      { name: 'Zara I.', lat: center[0] + 0.005, lng: center[1] - 0.004, active: false },
-      { name: 'David N.', lat: center[0] - 0.006, lng: center[1] - 0.005, active: true },
-      { name: 'Lena K.', lat: center[0] + 0.001, lng: center[1] + 0.006, active: true },
-      { name: 'Ben T.', lat: center[0] - 0.002, lng: center[1] - 0.006, active: false },
-      { name: 'Sara M.', lat: center[0] + 0.006, lng: center[1] + 0.002, active: true },
-      { name: 'Tom O.', lat: center[0] - 0.005, lng: center[1] + 0.001, active: true },
-    ];
     const counts: Record<string, number> = {};
     runners.forEach((r) => {
       const h = latLngToCell(r.lat, r.lng, res);
@@ -815,7 +805,7 @@ function HexMap({ center }: { center: LatLng }) {
       return { ...proj(c[0], c[1]), active: r.active, name: r.name };
     });
     return { hexes, dots, minX, minY, W, H };
-  }, [center]);
+  }, [center, runners]);
 
   return (
     <View style={{ backgroundColor: T.sf, borderRadius: 16, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: T.brd }}>
@@ -854,7 +844,7 @@ function HexMap({ center }: { center: LatLng }) {
   );
 }
 
-function DiscoverScreen({ onStartRun }: { onStartRun: (target?: LatLng) => void }) {
+function DiscoverScreen({ routes, runners, liveRunners, onStartRun }: { routes: RouteInfo[]; runners: NearbyRunner[]; liveRunners: LiveRunner[]; onStartRun: (target?: LatLng) => void }) {
   const [discTab, setDiscTab] = useState<'nearby' | 'routes' | 'ai'>('nearby');
   const [aiRoute, setAiRoute] = useState<AiRoute | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -877,18 +867,8 @@ function DiscoverScreen({ onStartRun }: { onStartRun: (target?: LatLng) => void 
     };
   }, []);
 
-  const nearbyRunners = [
-    { name: 'Amara O.', dist: '0.8km', pace: '5:30', level: 'Pro', active: true, lc: T.lime },
-    { name: 'Kofi M.', dist: '1.2km', pace: '6:10', level: 'Intermediate', active: true, lc: T.blue },
-    { name: 'Zara I.', dist: '2.4km', pace: '4:55', level: 'Pro', active: false, lc: T.lime },
-    { name: 'David N.', dist: '3.0km', pace: '7:00', level: 'Beginner', active: true, lc: T.ora },
-  ];
-
-  const routes = [
-    { name: 'Coastal Loop', dist: 5.2, elev: 45, rating: 4.8, runners: 95, diff: 'Easy', color: T.lime, path: 'M0,50 Q50,38 100,32 T200,28 T300,18', target: [-6.7547, 39.2602] as LatLng },
-    { name: 'City Center', dist: 7.8, elev: 120, rating: 4.6, runners: 67, diff: 'Medium', color: T.blue, path: 'M0,50 Q40,42 100,22 T200,30 T300,12', target: [-6.777, 39.209] as LatLng },
-    { name: 'Forest Trail', dist: 12.0, elev: 280, rating: 4.9, runners: 34, diff: 'Hard', color: T.ora, path: 'M0,50 Q30,45 100,16 T200,8 T300,4', target: [-6.8783, 39.144] as LatLng },
-  ];
+  const liveNames = new Set(liveRunners.map((r) => r.name));
+  const nearbyRunners = runners.map((r) => ({ ...r, active: r.active || liveNames.has(r.name) }));
 
   const generate = async () => {
     if (aiLoading) return;
@@ -953,8 +933,8 @@ function DiscoverScreen({ onStartRun }: { onStartRun: (target?: LatLng) => void 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
         {discTab === 'nearby' && (
           <>
-            <Radar />
-            <HexMap center={userLoc ?? USER_LOC} />
+            <Radar runners={liveRunners} center={userLoc ?? USER_LOC} />
+            <HexMap center={userLoc ?? USER_LOC} runners={liveRunners} />
             {nearbyRunners.map((r, i) => (
               <View key={r.name} style={{ backgroundColor: T.sf, borderRadius: 16, padding: 13, marginBottom: 10, borderWidth: 1, borderColor: T.brd, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ position: 'relative' }}>
@@ -1168,8 +1148,8 @@ function GroupsScreen({ groups, onToggleGroup }: { groups: Group[]; onToggleGrou
   );
 }
 
-function ProfileScreen() {
-  const wd = [3.2, 5.5, 0, 8.1, 4.2, 10.3, 6.7];
+function ProfileScreen({ profile, week, totalWeek }: { profile: Profile; week: number[]; totalWeek: number }) {
+  const wd = week.length === 7 ? week : [3.2, 5.5, 0, 8.1, 4.2, 10.3, 6.7];
   const mx = Math.max(...wd);
   const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
   const achs = [
@@ -1198,15 +1178,20 @@ function ProfileScreen() {
             </View>
           </View>
           <View>
-            <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 26, fontWeight: '900', color: T.txt }}>Alex Runner</Text>
-            <Text style={{ color: T.mut, fontSize: 13, marginBottom: 5 }}>@alex.runs</Text>
-            <View style={{ alignSelf: 'flex-start' }}><Pill text="Intermediate" color={T.blue} /></View>
+            <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 26, fontWeight: '900', color: T.txt }}>{profile.name}</Text>
+            <Text style={{ color: T.mut, fontSize: 13, marginBottom: 5 }}>{profile.handle}</Text>
+            <View style={{ alignSelf: 'flex-start' }}><Pill text={profile.level} color={profile.level_color} /></View>
           </View>
         </View>
       </View>
 
       <View style={{ marginHorizontal: 20, marginBottom: 18, backgroundColor: T.sf, borderRadius: 16, borderWidth: 1, borderColor: T.brd, flexDirection: 'row' }}>
-        {([['234', 'KM'], ['47', 'RUNS'], ['128', 'FOLLOWERS'], ['94', 'FOLLOWING']] as [string, string][]).map(([v, l], i) => (
+        {([
+          [String(Math.round(profile.total_km)), 'KM'],
+          [String(profile.runs), 'RUNS'],
+          [String(profile.followers), 'FOLLOWERS'],
+          [String(profile.following), 'FOLLOWING'],
+        ] as [string, string][]).map(([v, l], i) => (
           <View key={l} style={{ flex: 1, alignItems: 'center', paddingVertical: 11, borderRightWidth: i < 3 ? 1 : 0, borderRightColor: T.brd }}>
             <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 21, fontWeight: '900', color: T.lime, lineHeight: 22 }}>{v}</Text>
             <Text style={{ color: T.mut, fontSize: 10, marginTop: 2 }}>{l}</Text>
@@ -1237,7 +1222,7 @@ function ProfileScreen() {
             ))}
           </View>
           <Text style={{ marginTop: 10, color: T.soft, fontSize: 13 }}>
-            Total this week: <Text style={{ color: T.lime, fontWeight: '700' }}>38.0 km</Text>
+            Total this week: <Text style={{ color: T.lime, fontWeight: '700' }}>{totalWeek.toFixed(1)} km</Text>
           </Text>
         </View>
       </View>
@@ -1263,17 +1248,76 @@ function ProfileScreen() {
 }
 
 export default function App() {
+  const [conn, setConn] = useState<ConnState>('connecting');
+  const [connError, setConnError] = useState('');
   const [screen, setScreen] = useState<Screen>('home');
-  const [feed, setFeed] = useState<FeedPost[]>(INITIAL_FEED);
-  const [groups, setGroups] = useState<Group[]>(INITIAL_GROUPS);
+  const [feed, setFeed] = useState<FeedPost[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [routes, setRoutes] = useState<RouteInfo[]>([]);
+  const [runners, setRunners] = useState<NearbyRunner[]>([]);
+  const [liveRunners, setLiveRunners] = useState<LiveRunner[]>([]);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [week, setWeek] = useState<number[]>([]);
+  const [totalWeek, setTotalWeek] = useState(0);
   const [runTarget, setRunTarget] = useState<LatLng | null>(null);
 
+  const connect = async () => {
+    setConn('connecting');
+    setConnError('');
+    try {
+      const ok = await apiHealth();
+      if (!ok) throw new Error('Server unreachable');
+      const me = await registerMe();
+      const [f, g, r, rn, p] = await Promise.all([
+        apiGet<FeedPost[]>(`/feed?userId=${me.id}`),
+        apiGet<Group[]>(`/groups?userId=${me.id}`),
+        apiGet<RouteInfo[]>(`/routes`),
+        apiGet<NearbyRunner[]>(`/runners`),
+        apiGet<ProfileData>(`/profile/${me.id}`),
+      ]);
+      setProfile(me);
+      setFeed(f);
+      setGroups(g);
+      setRoutes(r);
+      setRunners(rn);
+      setWeek(p.week);
+      setTotalWeek(p.totalWeek);
+      connectSocket({
+        'live:runners': (list) => setLiveRunners(list),
+        'feed:new': (post) => setFeed((cur) => (cur.some((x) => x.id === post.id) ? cur : [post, ...cur])),
+        'feed:like': (u) => setFeed((cur) => cur.map((x) => (x.id === u.id ? { ...x, likes: u.likes, liked: u.liked } : x))),
+        'group:update': (u) => setGroups((cur) => cur.map((g) => (g.id === u.id ? { ...g, p: u.p } : g))),
+      });
+      setConn('online');
+    } catch (e) {
+      setConnError(e instanceof Error ? e.message : String(e));
+      setConn('offline');
+    }
+  };
+
+  useEffect(() => {
+    connect();
+    return () => disconnectSocket();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const toggleLike = (id: number) => {
-    setFeed((f) => f.map((p) => p.id === id ? { ...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1) } : p));
+    setFeed((f) => f.map((p) => (p.id === id ? { ...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1) } : p)));
+    if (profile) {
+      apiPost(`/feed/${id}/like`, { userId: profile.id }).catch(() => {
+        setFeed((f) => f.map((p) => (p.id === id ? { ...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1) } : p)));
+      });
+    }
   };
 
   const toggleGroup = (id: number) => {
-    setGroups((gs) => gs.map((g) => g.id === id ? { ...g, joined: !g.joined, p: g.p + (g.joined ? -1 : 1) } : g));
+    const g = groups.find((x) => x.id === id);
+    if (!g || !profile) return;
+    setGroups((gs) => gs.map((x) => (x.id === id ? { ...x, joined: !x.joined, p: x.p + (x.joined ? -1 : 1) } : x)));
+    const path = g.joined ? `/groups/${id}/leave` : `/groups/${id}/join`;
+    apiPost(path, { userId: profile.id }).catch(() => {
+      setGroups((gs) => gs.map((x) => (x.id === id ? { ...x, joined: !x.joined, p: x.p + (x.joined ? -1 : 1) } : x)));
+    });
   };
 
   const startRun = (target?: LatLng) => {
@@ -1282,22 +1326,62 @@ export default function App() {
   };
 
   const shareRun = (km: number, pace: string) => {
-    const post: FeedPost = {
-      id: Date.now(),
-      user: 'Alex K.',
-      handle: '@alex.k',
-      time: 'Just now',
+    if (!profile) return;
+    const kcal = Math.round(km * 65);
+    apiPost('/runs', { userId: profile.id, km, pace, secs: Math.round((km / 0.0031)), kcal }).catch(() => { });
+    apiPost<FeedPost>('/feed', {
+      userId: profile.id,
       txt: `Finished a ${km.toFixed(2)} km run at ${pace}/km — feeling great! 🔥`,
       km: Math.round(km * 10) / 10,
       pace,
       elev: Math.round(km * 8),
-      likes: 0,
-      liked: false,
-      comments: 0,
-    };
-    setFeed((f) => [post, ...f]);
+    })
+      .then((post) => setFeed((f) => [post, ...f]))
+      .catch(() => { });
+    apiGet<ProfileData>(`/profile/${profile.id}`).then((p) => {
+      setProfile(p.user);
+    }).catch(() => { });
     setScreen('home');
   };
+
+  if (conn === 'connecting') {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={{ flex: 1, backgroundColor: T.bg, alignItems: 'center', justifyContent: 'center', gap: 14 }}>
+          <StatusBar style="light" />
+          <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 34, fontWeight: '900', color: T.lime, letterSpacing: 2 }}>
+            i<Text style={{ color: T.txt }}>RUN</Text>
+          </Text>
+          <ActivityIndicator color={T.lime} size="large" />
+          <Text style={{ color: T.mut, fontSize: 13 }}>Connecting to server…</Text>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (conn === 'offline') {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={{ flex: 1, backgroundColor: T.bg, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <StatusBar style="light" />
+          <Text style={{ fontSize: 44, marginBottom: 10 }}>📡</Text>
+          <Text style={{ fontFamily: 'sans-serif-condensed', fontSize: 26, fontWeight: '900', color: T.txt, marginBottom: 8 }}>CAN'T REACH iRUN SERVER</Text>
+          <Text style={{ color: T.soft, fontSize: 13, textAlign: 'center', lineHeight: 20, marginBottom: 6 }}>
+            Start the API with:  node backend/api/server.js
+          </Text>
+          <Text style={{ color: T.mut, fontSize: 12, textAlign: 'center', marginBottom: 20 }}>{API_URL} · {connError}</Text>
+          <Pressable
+            onPress={connect}
+            style={({ pressed }) => [{
+              paddingVertical: 12, paddingHorizontal: 36, borderRadius: 14, backgroundColor: T.lime, alignItems: 'center',
+            }, pressed && { transform: [{ scale: 0.96 }] }]}
+          >
+            <Text style={{ color: '#000', fontWeight: '800', fontSize: 14 }}>↻ RETRY</Text>
+          </Pressable>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -1305,11 +1389,15 @@ export default function App() {
         <StatusBar style="light" />
         <AppHeader />
         <View style={{ flex: 1 }}>
-          {screen === 'home' && <HomeScreen feed={feed} onToggleLike={toggleLike} onStartRun={() => startRun()} />}
-          {screen === 'discover' && <DiscoverScreen onStartRun={startRun} />}
-          {screen === 'run' && <RunScreen target={runTarget} onShareRun={shareRun} />}
-          {screen === 'groups' && <GroupsScreen groups={groups} onToggleGroup={toggleGroup} />}
-          {screen === 'profile' && <ProfileScreen />}
+          {profile && (
+            <>
+              {screen === 'home' && <HomeScreen feed={feed} profile={profile} onToggleLike={toggleLike} onStartRun={() => startRun()} />}
+              {screen === 'discover' && <DiscoverScreen routes={routes} runners={runners} liveRunners={liveRunners} onStartRun={startRun} />}
+              {screen === 'run' && <RunScreen target={runTarget} profileName={profile.name} onShareRun={shareRun} />}
+              {screen === 'groups' && <GroupsScreen groups={groups} onToggleGroup={toggleGroup} />}
+              {screen === 'profile' && <ProfileScreen profile={profile} week={week} totalWeek={totalWeek} />}
+            </>
+          )}
         </View>
         <BottomNav screen={screen} onNav={setScreen} />
       </SafeAreaView>
